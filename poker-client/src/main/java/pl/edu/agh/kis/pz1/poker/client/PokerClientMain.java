@@ -84,7 +84,7 @@ public final class PokerClientMain {
         try {
             ProtocolMessage msg = ProtocolCodec.parse(rawLine);
             session.updateFromServer(msg);
-            System.out.println(ServerEventFormatter.format(msg));
+            System.out.println(ServerEventFormatter.format(msg, session));
         } catch (ProtocolException ex) {
             System.out.println("[SERWER] " + rawLine);
         }

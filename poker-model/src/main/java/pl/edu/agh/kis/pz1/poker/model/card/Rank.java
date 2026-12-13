@@ -16,7 +16,7 @@ public enum Rank {
     SEVEN(7, "7"),
     EIGHT(8, "8"),
     NINE(9, "9"),
-    TEN(10, "T"),
+    TEN(10, "10"),
     JACK(11, "J"),
     QUEEN(12, "Q"),
     KING(13, "K"),
@@ -38,7 +38,7 @@ public enum Rank {
      * @throws IllegalArgumentException gdy kod jest pusty lub nieznany
      */
     public static Rank fromCode(String code) {
-        if (code == null || code.length() != 1) {
+        if (code == null || code.length() > 2) {
             throw new IllegalArgumentException("Nieprawidłowy kod rangi: " + code);
         }
         for (Rank rank : values()) {

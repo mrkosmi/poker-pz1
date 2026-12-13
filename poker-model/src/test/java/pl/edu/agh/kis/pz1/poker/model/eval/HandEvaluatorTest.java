@@ -31,9 +31,9 @@ class HandEvaluatorTest {
                 HandEvaluator.evaluate(hand("5C", "6D", "7H", "8S", "9D")),
                 HandEvaluator.evaluate(hand("2H", "5H", "8H", "JH", "AH")),
                 HandEvaluator.evaluate(hand("QC", "QD", "QH", "3S", "3D")),
-                HandEvaluator.evaluate(hand("TC", "TD", "TH", "TS", "2D")),
+                HandEvaluator.evaluate(hand("10C", "10D", "10H", "10S", "2D")),
                 HandEvaluator.evaluate(hand("5S", "6S", "7S", "8S", "9S")),
-                HandEvaluator.evaluate(hand("TH", "JH", "QH", "KH", "AH"))
+                HandEvaluator.evaluate(hand("10H", "JH", "QH", "KH", "AH"))
         );
 
         HandCategory[] expectedCategories = HandCategory.values();
@@ -80,7 +80,7 @@ class HandEvaluatorTest {
 
     @Test
     void handlesAceHighAceLowWheelAndRejectsWrapAroundStraights() {
-        HandValue aceHighStraight = HandEvaluator.evaluate(hand("TC", "JD", "QH", "KS", "AD"));
+        HandValue aceHighStraight = HandEvaluator.evaluate(hand("10C", "JD", "QH", "KS", "AD"));
         HandValue sixHighStraight = HandEvaluator.evaluate(hand("2C", "3D", "4H", "5S", "6D"));
         HandValue wheelStraight = HandEvaluator.evaluate(hand("AC", "2D", "3H", "4S", "5D"));
         HandValue wheelStraightFlush = HandEvaluator.evaluate(hand("AD", "2D", "3D", "4D", "5D"));
@@ -105,12 +105,12 @@ class HandEvaluatorTest {
 
     @Test
     void tiesAreNeverBrokenBySuit() {
-        HandValue spadesFlush = HandEvaluator.evaluate(hand("AS", "TS", "7S", "4S", "2S"));
-        HandValue heartsFlush = HandEvaluator.evaluate(hand("AH", "TH", "7H", "4H", "2H"));
+        HandValue spadesFlush = HandEvaluator.evaluate(hand("AS", "10S", "7S", "4S", "2S"));
+        HandValue heartsFlush = HandEvaluator.evaluate(hand("AH", "10H", "7H", "4H", "2H"));
         assertEquals(0, spadesFlush.compareTo(heartsFlush));
 
-        HandValue royalClubs = HandEvaluator.evaluate(hand("TC", "JC", "QC", "KC", "AC"));
-        HandValue royalSpades = HandEvaluator.evaluate(hand("TS", "JS", "QS", "KS", "AS"));
+        HandValue royalClubs = HandEvaluator.evaluate(hand("10C", "JC", "QC", "KC", "AC"));
+        HandValue royalSpades = HandEvaluator.evaluate(hand("10S", "JS", "QS", "KS", "AS"));
         assertEquals(0, royalClubs.compareTo(royalSpades));
 
         HandValue pairA = HandEvaluator.evaluate(hand("JC", "JD", "AH", "9S", "2C"));

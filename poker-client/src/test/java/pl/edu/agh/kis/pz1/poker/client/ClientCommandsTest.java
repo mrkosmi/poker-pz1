@@ -118,35 +118,62 @@ class ClientCommandsTest {
     }
 
     @Test
-    void formatsAllServerMessagesAndRejectsInvalidCommandArguments() {
-        assertTrue(ServerEventFormatter.format(ProtocolCodec.parse("g1 p1 WELCOME GAME=g1 PLAYER=p1 CHIPS=500"))
-                .contains("g1"));
-        assertTrue(ServerEventFormatter.format(ProtocolCodec.parse("g1 p1 OK ACTION=START")).contains("START"));
-        assertTrue(ServerEventFormatter.format(ProtocolCodec.parse("g1 p2 ERR CODE=OUT_OF_TURN"))
+    void formatsAllServerMessagesWithPlayerNamesAndRejectsInvalidCommandArguments() {
+        ClientSession session = new ClientSession();
+        assertEquals("-", session.formatPlayer(null));
+        assertEquals("-", session.formatPlayer("-"));
+        assertEquals("p1", session.formatPlayer("p1"));
+
+        ProtocolMessage welcome = ProtocolCodec.parse("g1 p1 WELCOME GAME=g1 PLAYER=p1 CHIPS=500");
+        session.updateFromServer(welcome);
+        assertTrue(ServerEventFormatter.format(welcome, session).contains("gracz p1"));
+
+        ProtocolMessage lobby = ProtocolCodec.parse(
+                "g1 - LOBBY PLAYERS=2/3 INITIATOR=p1 ANTE=10 SMALL_BET=10 BIG_BET=20 MIN_CHIPS=130 MAX_DRAW=5 MEMBERS=p1:Ala:500,p2:Jan:500");
+        session.updateFromServer(lobby);
+        String formattedLobby = ServerEventFormatter.format(lobby, session);
+        assertTrue(formattedLobby.contains("inicjator: Ala (p1)"));
+        assertTrue(formattedLobby.contains("Ala (p1): 500, Jan (p2): 500"));
+
+        assertTrue(ServerEventFormatter.format(ProtocolCodec.parse("g1 p1 OK ACTION=START"), session)
+                .contains("START"));
+        assertTrue(ServerEventFormatter.format(ProtocolCodec.parse("g1 p2 ERR CODE=OUT_OF_TURN"), session)
                 .contains("OUT_OF_TURN"));
+
+        String hand = ServerEventFormatter.format(ProtocolCodec.parse("g1 p1 HAND CARDS=AS,TD,7H,7C,2S"), session);
+        assertTrue(hand.contains("[RĘKA Ala (p1)] [0]:A♤ [1]:T♢ [2]:7♡ [3]:7♧ [4]:2♤"));
+
         assertTrue(ServerEventFormatter.format(ProtocolCodec.parse(
-                "g1 - LOBBY PLAYERS=2/3 INITIATOR=p1 ANTE=10 SMALL_BET=10 BIG_BET=20 MIN_CHIPS=130 MAX_DRAW=5 MEMBERS=p1:Ala:500,p2:Jan:500"))
-                .contains("2/3"));
-        assertTrue(ServerEventFormatter.format(ProtocolCodec.parse("g1 p1 HAND CARDS=AS,TD,7H,7C,2S"))
-                .contains("[0]:A♤ [1]:T♢ [2]:7♡ [3]:7♧ [4]:2♤"));
+                "g1 - TURN PLAYER=p1 PHASE=BET1 POT=20 CURRENT_BET=0 CALL=0 STEP=10 RAISES_LEFT=3"), session)
+                .contains("ruch: Ala (p1)"));
         assertTrue(ServerEventFormatter.format(ProtocolCodec.parse(
-                "g1 - TURN PLAYER=p1 PHASE=BET1 POT=20 CURRENT_BET=0 CALL=0 STEP=10 RAISES_LEFT=3"))
-                .contains("BET1"));
-        assertTrue(ServerEventFormatter.format(ProtocolCodec.parse(
-                "g1 - MOVE PLAYER=p1 ACTION=BET POT=30 CHIPS=480 CURRENT_BET=10"))
-                .contains("BET"));
-        assertTrue(ServerEventFormatter.format(ProtocolCodec.parse("g1 - DRAW_DONE PLAYER=p1 COUNT=2"))
-                .contains("2"));
-        assertTrue(ServerEventFormatter.format(ProtocolCodec.parse(
-                "g1 p1 STATE PHASE=LOBBY TURN=- POT=0 CURRENT_BET=0 CALL=0 STEP=0 RAISES_LEFT=0 HAND=- PLAYERS=p1:Ala:500:ACTIVE"))
-                .contains("ręka: -"));
-        assertTrue(ServerEventFormatter.format(ProtocolCodec.parse(
-                "g1 - SHOWDOWN PLAYER=p2 CARDS=KH,QC,JD,9S,8C CATEGORY=HIGH_CARD"))
-                .contains("HIGH_CARD"));
-        assertTrue(ServerEventFormatter.format(ProtocolCodec.parse(
-                "g1 - END REASON=SHOWDOWN PAYOUTS=p2:180 CHIPS=p1:910,p2:1090"))
-                .contains("p2:180"));
-        assertEquals("g1 p1 BET", ServerEventFormatter.format(ProtocolCodec.parse("g1 p1 BET")));
+                "g1 - MOVE PLAYER=p1 ACTION=BET POT=30 CHIPS=480 CURRENT_BET=10"), session)
+                .contains("Ala (p1) -> BET"));
+        assertTrue(ServerEventFormatter.format(ProtocolCodec.parse("g1 - DRAW_DONE PLAYER=p1 COUNT=2"), session)
+                .contains("Ala (p1) wymienił kart: 2"));
+
+        ProtocolMessage state = ProtocolCodec.parse(
+                "g1 p1 STATE PHASE=LOBBY TURN=- POT=0 CURRENT_BET=0 CALL=0 STEP=0 RAISES_LEFT=0 HAND=- PLAYERS=p1:Ala:500:ACTIVE,p2:Jan:500:ACTIVE");
+        session.updateFromServer(state);
+        String formattedState = ServerEventFormatter.format(state, session);
+        assertTrue(formattedState.contains("tura: -"));
+        assertTrue(formattedState.contains("ręka: -"));
+        assertTrue(formattedState.contains("Ala (p1): 500 [ACTIVE], Jan (p2): 500 [ACTIVE]"));
+
+        String showdown = ServerEventFormatter.format(ProtocolCodec.parse(
+                "g1 - SHOWDOWN PLAYER=p2 CARDS=KH,QC,JD,9S,8C CATEGORY=HIGH_CARD"), session);
+        assertTrue(showdown.contains("Jan (p2): K♡ Q♧ J♢ 9♤ 8♧ -> HIGH_CARD"));
+
+        String end = ServerEventFormatter.format(ProtocolCodec.parse(
+                "g1 - END REASON=SHOWDOWN PAYOUTS=p2:180 CHIPS=p1:910,p2:1090"), session);
+        assertTrue(end.contains("wypłaty: Jan (p2): 180"));
+        assertTrue(end.contains("salda: Ala (p1): 910, Jan (p2): 1090"));
+
+        assertEquals("g1 p1 BET", ServerEventFormatter.format(ProtocolCodec.parse("g1 p1 BET"), session));
+
+        // Po wyjściu z gry mapa imion zostaje wyczyszczona
+        session.updateFromServer(ProtocolCodec.parse("g1 p1 OK ACTION=LEAVE"));
+        assertEquals("p1", session.formatPlayer("p1"));
 
         CommandRegistry registry = CommandRegistry.createDefault();
         RecordingContext ctx = new RecordingContext();

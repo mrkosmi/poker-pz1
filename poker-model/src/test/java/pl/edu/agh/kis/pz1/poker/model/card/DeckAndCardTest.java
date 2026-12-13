@@ -86,11 +86,11 @@ class DeckAndCardTest {
 
         assertThrows(IllegalArgumentException.class, () -> Card.parse(null));
         assertThrows(IllegalArgumentException.class, () -> Card.parse("A"));
-        assertThrows(IllegalArgumentException.class, () -> Card.parse("10S"));
+        assertThrows(IllegalArgumentException.class, () -> Card.parse("100S"));
         assertThrows(IllegalArgumentException.class, () -> Card.parse("XS"));
         assertThrows(IllegalArgumentException.class, () -> Card.parse("AX"));
         assertThrows(IllegalArgumentException.class, () -> Rank.fromCode(null));
-        assertThrows(IllegalArgumentException.class, () -> Rank.fromCode("10"));
+        assertThrows(IllegalArgumentException.class, () -> Rank.fromCode("100"));
         assertThrows(IllegalArgumentException.class, () -> Suit.fromCode(null));
         assertThrows(IllegalArgumentException.class, () -> Suit.fromCode("SS"));
     }

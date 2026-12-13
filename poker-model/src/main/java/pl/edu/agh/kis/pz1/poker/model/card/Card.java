@@ -36,11 +36,11 @@ public final class Card implements Comparable<Card> {
      * @throws IllegalArgumentException gdy format lub symbole są nieprawidłowe
      */
     public static Card parse(String code) {
-        if (code == null || code.length() != 2) {
+        if (code == null || code.length() > 3) {
             throw new IllegalArgumentException("Nieprawidłowy kod karty: " + code);
         }
-        Rank parsedRank = Rank.fromCode(code.substring(0, 1));
-        Suit parsedSuit = Suit.fromCode(code.substring(1, 2));
+        Rank parsedRank = Rank.fromCode(code.substring(0, code.length()-1));
+        Suit parsedSuit = Suit.fromCode(code.substring(code.length()-1));
         return new Card(parsedRank, parsedSuit);
     }
 

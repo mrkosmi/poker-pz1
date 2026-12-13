@@ -13,7 +13,7 @@ Zastosowano wariant *Fixed-Limit* z wymogiem minimalnej liczby żetonów zadekla
 
 ## 2. Talia i karty
 
-- Standardowa talia **52 unikatowych kart** (13 rang: `2..9, T, J, Q, K, A` × 4 kolory: `C, D, H, S`), bez jokerów.
+- Standardowa talia **52 unikatowych kart** (13 rang: `2..10, J, Q, K, A` × 4 kolory: `C, D, H, S`), bez jokerów.
 - Talia jest autorytatywna i przetrzymywana wyłącznie po stronie serwera (tasowana przy użyciu `SecureRandom`).
 - Klasa `Card` definiuje pełny techniczny porządek `Comparable<Card>` (ranga, następnie kolor) wyłącznie do sortowania kolekcji; kolor nigdy nie służy do rozstrzygania remisów pokerowych.
 
@@ -33,7 +33,7 @@ Rozpoznawane jest 10 standardowych kategorii układów (od najsłabszego do najs
 10. `ROYAL_FLUSH` — poker królewski (`A-K-Q-J-T` w jednym kolorze)
 
 **Rola asa i sekwencje:**
-- As działa jako najwyższa karta (`A > K > ... > 2`), w tym w stricie `A-K-Q-J-T`.
+- As działa jako najwyższa karta (`A > K > ... > 2`), w tym w stricie `A-K-Q-J-10`.
 - As działa jako karta niska w najniższym stricie (*wheel*) `A-2-3-4-5`, gdzie najwyższą kartą strita jest `5` (przegrywa z `2-3-4-5-6`).
 - Sekwencje zawijane (np. `Q-K-A-2-3`, `K-A-2-3-4`) **nie są stritem**.
 - Kolor nigdy nie rozstrzyga remisów między układami o tej samej kategorii i identycznych rangach.
