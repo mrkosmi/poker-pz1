@@ -274,11 +274,29 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Download all release artifacts
+      - name: Download Windows app artifact
         uses: actions/download-artifact@v4
         with:
+          name: RoyalFlushPoker-windows-x64
           path: release-assets
-          merge-multiple: true
+
+      - name: Download macOS app artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: RoyalFlushPoker-macos-arm64
+          path: release-assets
+
+      - name: Download GUI client JAR
+        uses: actions/download-artifact@v4
+        with:
+          name: poker-client-gui-jar
+          path: release-assets
+
+      - name: Download server JAR
+        uses: actions/download-artifact@v4
+        with:
+          name: poker-server-jar
+          path: release-assets
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
