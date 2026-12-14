@@ -153,7 +153,7 @@ public final class LobbyLauncherPanel extends JPanel {
         titleStack.setOpaque(false);
         titleStack.setLayout(new BoxLayout(titleStack, BoxLayout.Y_AXIS));
 
-        JLabel title = new JLabel("ROYAL FLUSH  •  5-CARD DRAW");
+        JLabel title = new JLabel("KOSMIPOKER  •  5-CARD DRAW");
         title.setFont(PokerTheme.uiFont(Font.BOLD, 24f));
         title.setForeground(PokerTheme.GOLD_LIGHT);
 

@@ -70,7 +70,7 @@ public final class PokerGuiFrame extends JFrame {
      * @param initialPort domyślny port serwera
      */
     public PokerGuiFrame(String initialHost, int initialPort) {
-        super("Royal Flush — Poker 5-Card Draw (NIO GUI)");
+        super("KosmiPoker — Poker 5-Card Draw (NIO GUI)");
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
         setMinimumSize(new Dimension(1040, 720));
         setSize(new Dimension(1320, 840));

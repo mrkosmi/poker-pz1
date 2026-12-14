@@ -55,7 +55,7 @@ public final class PokerGuiClientMain {
     }
 
     private static void configureSystemLook() {
-        System.setProperty("apple.awt.application.name", "Royal Flush Poker");
+        System.setProperty("apple.awt.application.name", "KosmiPoker");
         System.setProperty("apple.awt.application.appearance", "NSAppearanceNameDarkAqua");
         System.setProperty("awt.useSystemAAFontSettings", "on");
         System.setProperty("swing.aatext", "true");

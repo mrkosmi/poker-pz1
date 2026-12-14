@@ -112,10 +112,10 @@ jobs:
 
           $jpackageArgs = @(
             "--type", "app-image",
-            "--name", "RoyalFlushPoker",
+            "--name", "KosmiPoker",
             "--app-version", $version,
             "--vendor", "AGH KIS PZ1",
-            "--description", "Royal Flush - Sieciowa gra w pokera 5-Card Draw",
+            "--description", "KosmiPoker - Sieciowa gra w pokera 5-Card Draw",
             "--input", "staging",
             "--main-jar", "poker-client-gui-1.0-SNAPSHOT-jar-with-dependencies.jar",
             "--main-class", "pl.edu.agh.kis.pz1.poker.client.gui.PokerGuiClientMain",
@@ -127,15 +127,15 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
           Compress-Archive `
-            -Path "dist/RoyalFlushPoker" `
-            -DestinationPath "dist/RoyalFlushPoker-windows-x64.zip" `
+            -Path "dist/KosmiPoker" `
+            -DestinationPath "dist/KosmiPoker-windows-x64.zip" `
             -Force
 
       - name: Upload Windows application artifact
         uses: actions/upload-artifact@v4
         with:
-          name: RoyalFlushPoker-windows-x64
-          path: dist/RoyalFlushPoker-windows-x64.zip
+          name: KosmiPoker-windows-x64
+          path: dist/KosmiPoker-windows-x64.zip
           retention-days: 30
 
   # ============================================================================
@@ -176,10 +176,10 @@ jobs:
 
           jpackage \
             --type app-image \
-            --name "RoyalFlushPoker" \
+            --name "KosmiPoker" \
             --app-version "$VERSION" \
             --vendor "AGH KIS PZ1" \
-            --description "Royal Flush - Sieciowa gra w pokera 5-Card Draw" \
+            --description "KosmiPoker - Sieciowa gra w pokera 5-Card Draw" \
             --input staging \
             --main-jar poker-client-gui-1.0-SNAPSHOT-jar-with-dependencies.jar \
             --main-class pl.edu.agh.kis.pz1.poker.client.gui.PokerGuiClientMain \
@@ -188,28 +188,28 @@ jobs:
             --dest dist
 
           # Podpis ad-hoc wymagany przez macOS Apple Silicon
-          codesign --force --deep --sign - "dist/RoyalFlushPoker.app"
+          codesign --force --deep --sign - "dist/KosmiPoker.app"
 
           # Archiwum ZIP z zachowaniem metadanych bundla .app
-          ditto -c -k --keepParent "dist/RoyalFlushPoker.app" "dist/RoyalFlushPoker-macos-arm64.zip"
+          ditto -c -k --keepParent "dist/KosmiPoker.app" "dist/KosmiPoker-macos-arm64.zip"
 
           # Obraz DMG ze skrótem do /Applications (bez zawieszającego się AppleScripta)
-          cp -R "dist/RoyalFlushPoker.app" dmg-root/
+          cp -R "dist/KosmiPoker.app" dmg-root/
           ln -s /Applications dmg-root/Applications
           hdiutil create \
-            -volname "RoyalFlushPoker" \
+            -volname "KosmiPoker" \
             -srcfolder dmg-root \
             -ov \
             -format UDZO \
-            "dist/RoyalFlushPoker-macos-arm64.dmg"
+            "dist/KosmiPoker-macos-arm64.dmg"
 
       - name: Upload macOS application artifacts (.dmg + .zip)
         uses: actions/upload-artifact@v4
         with:
-          name: RoyalFlushPoker-macos-arm64
+          name: KosmiPoker-macos-arm64
           path: |
-            dist/RoyalFlushPoker-macos-arm64.dmg
-            dist/RoyalFlushPoker-macos-arm64.zip
+            dist/KosmiPoker-macos-arm64.dmg
+            dist/KosmiPoker-macos-arm64.zip
           retention-days: 30
 
   # ============================================================================
@@ -277,13 +277,13 @@ jobs:
       - name: Download Windows app artifact
         uses: actions/download-artifact@v4
         with:
-          name: RoyalFlushPoker-windows-x64
+          name: KosmiPoker-windows-x64
           path: release-assets
 
       - name: Download macOS app artifact
         uses: actions/download-artifact@v4
         with:
-          name: RoyalFlushPoker-macos-arm64
+          name: KosmiPoker-macos-arm64
           path: release-assets
 
       - name: Download GUI client JAR
