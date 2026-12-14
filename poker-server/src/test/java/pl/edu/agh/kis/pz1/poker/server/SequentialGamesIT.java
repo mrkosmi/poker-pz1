@@ -51,9 +51,9 @@ class SequentialGamesIT {
 
                 // Szybkie zakończenie g1 przez BET + FOLD + FOLD
                 c1.sendLine("g1 p1 BET");
-                c2.expectType(MessageType.TURN);
+                c2.expectTurn("p2", "BET1");
                 c2.sendLine("g1 p2 FOLD");
-                c3.expectType(MessageType.TURN);
+                c3.expectTurn("p3", "BET1");
                 c3.sendLine("g1 p3 FOLD");
 
                 ProtocolMessage end1 = c1.expectType(MessageType.END);
