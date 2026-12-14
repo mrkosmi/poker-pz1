@@ -1,0 +1,15 @@
+.git
+.github
+.env
+.idea
+.vscode
+.DS_Store
+target
+**/target
+coverage
+javadoc
+sonar-cube
+*.zip
+*.dmg
+*.iml
+*.log

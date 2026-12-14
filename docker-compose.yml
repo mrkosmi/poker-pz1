@@ -1,0 +1,19 @@
+services:
+  poker-server:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ghcr.io/mrkosmi/poker-pz1/poker-server:latest
+    container_name: poker-server
+    restart: unless-stopped
+    ports:
+      - "${POKER_PORT:-8080}:${POKER_PORT:-8080}"
+    environment:
+      POKER_HOST: "0.0.0.0"
+      POKER_PORT: "${POKER_PORT:-8080}"
+      POKER_PLAYERS: "${POKER_PLAYERS:-3}"
+      POKER_ANTE: "${POKER_ANTE:-10}"
+      POKER_SMALL_BET: "${POKER_SMALL_BET:-10}"
+      POKER_CHIPS: "${POKER_CHIPS:-1000}"
+      POKER_MAX_DRAW: "${POKER_MAX_DRAW:-5}"
+      JAVA_OPTS: "-XX:+UseContainerSupport -XX:MaxRAMPercentage=75.0"

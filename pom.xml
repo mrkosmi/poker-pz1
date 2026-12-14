@@ -17,6 +17,7 @@
         <module>poker-common</module>
         <module>poker-server</module>
         <module>poker-client</module>
+        <module>poker-client-gui</module>
     </modules>
 
     <properties>
