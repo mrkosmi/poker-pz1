@@ -54,26 +54,13 @@ public final class LobbyLauncherPanel extends JPanel {
      */
     public interface Listener {
         /**
-         * Żądanie połączenia lub rozłączenia z serwerem.
-         *
-         * @param host adres serwera
-         * @param port port TCP
-         */
-        void onToggleConnect(String host, int port);
-
-        /**
          * Żądanie odświeżenia listy otwartych stołów ({@code LIST}).
-         *
-         * @param host adres serwera
-         * @param port port TCP
          */
-        void onRefreshLobbies(String host, int port);
+        void onRefreshLobbies();
 
         /**
          * Żądanie utworzenia nowego stołu.
          *
-         * @param host adres serwera
-         * @param port port TCP
          * @param name imię gracza
          * @param players liczba graczy ({@code 2..4})
          * @param ante wartość ante
@@ -81,19 +68,16 @@ public final class LobbyLauncherPanel extends JPanel {
          * @param chips początkowe żetony
          * @param maxDraw limit wymienianych kart ({@code 1..5})
          */
-        void onCreateTable(
-                String host, int port, String name, int players, int ante, int smallBet, int chips, int maxDraw);
+        void onCreateTable(String name, int players, int ante, int smallBet, int chips, int maxDraw);
 
         /**
          * Żądanie dołączenia do istniejącego stołu.
          *
-         * @param host adres serwera
-         * @param port port TCP
          * @param gameId identyfikator gry
          * @param name imię gracza
          * @param chips opcjonalna liczba żetonów lub {@code null}
          */
-        void onJoinTable(String host, int port, String gameId, String name, Integer chips);
+        void onJoinTable(String gameId, String name, Integer chips);
     }
 
     private static final String LOBBIES_LIST_CARD = "LIST";
@@ -101,10 +85,7 @@ public final class LobbyLauncherPanel extends JPanel {
 
     private final Listener listener;
 
-    private final JTextField hostField;
-    private final JTextField portField;
     private final JLabel connectionStatusLabel;
-    private final LuxuryButton connectButton;
 
     private final JTextField createNameField;
     private final JComboBox<Integer> playersCombo;
@@ -129,22 +110,20 @@ public final class LobbyLauncherPanel extends JPanel {
     private boolean connected;
 
     /**
-     * Tworzy ekran startowy z domyślnie wypełnionym adresem serwera.
+     * Tworzy ekran startowy połączony z domyślnym serwerem gry.
      *
-     * @param initialHost domyślny host serwera
-     * @param initialPort domyślny port serwera
      * @param listener odbiorca akcji użytkownika
      */
-    public LobbyLauncherPanel(String initialHost, int initialPort, Listener listener) {
+    public LobbyLauncherPanel(Listener listener) {
         this.listener = listener;
         setLayout(new GridBagLayout());
         setOpaque(true);
 
-        JPanel rootCard = createGlassCard(24, new Insets(24, 30, 22, 30));
+        JPanel rootCard = createGlassCard(24, new Insets(26, 30, 22, 30));
         rootCard.setLayout(new BoxLayout(rootCard, BoxLayout.Y_AXIS));
-        rootCard.setPreferredSize(new Dimension(940, 665));
+        rootCard.setPreferredSize(new Dimension(940, 610));
 
-        // Nagłówek kasyna
+        // Nagłówek kasyna + dyskretny status połączenia
         JPanel header = new JPanel(new BorderLayout());
         header.setOpaque(false);
         header.setAlignmentX(LEFT_ALIGNMENT);
@@ -164,37 +143,14 @@ public final class LobbyLauncherPanel extends JPanel {
         titleStack.add(title);
         titleStack.add(Box.createVerticalStrut(4));
         titleStack.add(subtitle);
-        header.add(titleStack, BorderLayout.WEST);
 
-        // Pasek połączenia z serwerem
-        JPanel connBar = createGlassCard(14, new Insets(10, 14, 10, 14));
-        connBar.setLayout(new FlowLayout(FlowLayout.LEFT, 10, 0));
-        connBar.setAlignmentX(LEFT_ALIGNMENT);
-        connBar.setMaximumSize(new Dimension(Integer.MAX_VALUE, 58));
-
-        hostField = styledField(initialHost, 16);
-        portField = styledField(String.valueOf(initialPort), 6);
-        connectButton = new LuxuryButton("Połącz", LuxuryButton.Variant.GLASS);
-        connectButton.setPreferredSize(new Dimension(112, 34));
-        connectionStatusLabel = new JLabel("● Rozłączono");
+        connectionStatusLabel = new JLabel("● Łączenie...");
         connectionStatusLabel.setFont(PokerTheme.uiFont(Font.BOLD, 12.5f));
         connectionStatusLabel.setForeground(PokerTheme.TEXT_MUTED);
+        connectionStatusLabel.setVerticalAlignment(SwingConstants.TOP);
 
-        connBar.add(fieldLabel("Serwer:"));
-        connBar.add(hostField);
-        connBar.add(fieldLabel("Port:"));
-        connBar.add(portField);
-        connBar.add(connectButton);
-        connBar.add(Box.createHorizontalStrut(8));
-        connBar.add(connectionStatusLabel);
-
-        connectButton.addActionListener(e -> {
-            clearFeedback();
-            Integer port = parsePositiveInt(portField.getText(), "Port musi być liczbą całkowitą > 0.");
-            if (port != null) {
-                listener.onToggleConnect(hostField.getText().trim(), port);
-            }
-        });
+        header.add(titleStack, BorderLayout.WEST);
+        header.add(connectionStatusLabel, BorderLayout.EAST);
 
         // Dwie kolumny: Utwórz stół | Dostępne stoły + Dołącz
         JPanel columns = new JPanel(new GridLayout(1, 2, 20, 0));
@@ -376,9 +332,7 @@ public final class LobbyLauncherPanel extends JPanel {
         feedbackLabel.setAlignmentX(LEFT_ALIGNMENT);
 
         rootCard.add(header);
-        rootCard.add(Box.createVerticalStrut(14));
-        rootCard.add(connBar);
-        rootCard.add(Box.createVerticalStrut(16));
+        rootCard.add(Box.createVerticalStrut(20));
         rootCard.add(columns);
         rootCard.add(Box.createVerticalStrut(12));
         rootCard.add(feedbackLabel);
@@ -390,23 +344,16 @@ public final class LobbyLauncherPanel extends JPanel {
      * Aktualizuje wskaźnik stanu połączenia z serwerem.
      *
      * @param connected {@code true}, gdy klient jest połączony
-     * @param endpoint opis adresu serwera (np. {@code srv38.mikr.us:30128})
      */
-    public void setConnectionState(boolean connected, String endpoint) {
+    public void setConnectionState(boolean connected) {
         this.connected = connected;
         if (connected) {
-            connectionStatusLabel.setText("● Połączono (" + endpoint + ")");
+            connectionStatusLabel.setText("● Online");
             connectionStatusLabel.setForeground(PokerTheme.EMERALD);
-            connectButton.setText("Rozłącz");
-            hostField.setEnabled(false);
-            portField.setEnabled(false);
             updateEmptyStateText();
         } else {
             connectionStatusLabel.setText("● Rozłączono");
             connectionStatusLabel.setForeground(PokerTheme.TEXT_MUTED);
-            connectButton.setText("Połącz");
-            hostField.setEnabled(true);
-            portField.setEnabled(true);
             setOpenLobbies(List.of());
         }
     }
@@ -472,43 +419,39 @@ public final class LobbyLauncherPanel extends JPanel {
                             + "Utwórz nowy stół po lewej lub kliknij <b>Odśwież</b>.</center></html>");
         } else {
             lobbiesEmptyLabel.setText(
-                    "<html><center>Połącz się z serwerem,<br>aby zobaczyć otwarte stoły.</center></html>");
+                    "<html><center>Brak połączenia z serwerem.<br>"
+                            + "Kliknij <b>Odśwież</b>, aby połączyć ponownie.</center></html>");
         }
     }
 
     private void requestLobbiesRefresh() {
         clearFeedback();
-        Integer port = parsePositiveInt(portField.getText(), "Port musi być liczbą całkowitą > 0.");
-        if (port != null) {
-            listener.onRefreshLobbies(hostField.getText().trim(), port);
-        }
+        listener.onRefreshLobbies();
     }
 
     private void submitCreate() {
         clearFeedback();
-        Integer port = parsePositiveInt(portField.getText(), "Port musi być liczbą całkowitą > 0.");
         String name = validateName(createNameField.getText());
         Integer ante = parsePositiveInt(anteField.getText(), "Ante musi być liczbą całkowitą > 0.");
         Integer smallBet = parsePositiveInt(smallBetField.getText(), "Small Bet musi być liczbą całkowitą > 0.");
         Integer chips = parsePositiveInt(createChipsField.getText(), "Żetony muszą być liczbą całkowitą > 0.");
-        if (port == null || name == null || ante == null || smallBet == null || chips == null) {
+        if (name == null || ante == null || smallBet == null || chips == null) {
             return;
         }
         int players = (Integer) playersCombo.getSelectedItem();
         int maxDraw = (Integer) maxDrawCombo.getSelectedItem();
-        listener.onCreateTable(hostField.getText().trim(), port, name, players, ante, smallBet, chips, maxDraw);
+        listener.onCreateTable(name, players, ante, smallBet, chips, maxDraw);
     }
 
     private void submitJoin() {
         clearFeedback();
-        Integer port = parsePositiveInt(portField.getText(), "Port musi być liczbą całkowitą > 0.");
         String gameId = joinGameIdField.getText().trim();
         if (gameId.isEmpty() || gameId.contains(" ")) {
             showFeedback("Wybierz stół z listy lub podaj poprawne ID (np. g1).", true);
             return;
         }
         String name = validateName(joinNameField.getText());
-        if (port == null || name == null) {
+        if (name == null) {
             return;
         }
         Integer chips = null;
@@ -519,7 +462,7 @@ public final class LobbyLauncherPanel extends JPanel {
                 return;
             }
         }
-        listener.onJoinTable(hostField.getText().trim(), port, gameId, name, chips);
+        listener.onJoinTable(gameId, name, chips);
     }
 
     private String validateName(String raw) {

@@ -60,24 +60,28 @@ public final class PokerGuiFrame extends JFrame {
     private final LuxuryButton soundToggleButton;
     private final JPanel actionDock = new JPanel(new FlowLayout(FlowLayout.CENTER, 12, 10));
 
+    private final String serverHost;
+    private final int serverPort;
     private GuiPokerNetworkClient networkClient;
     private boolean sidebarVisible = true;
 
     /**
      * Tworzy główne okno aplikacji klienta GUI.
      *
-     * @param initialHost domyślny adres serwera
-     * @param initialPort domyślny port serwera
+     * @param initialHost adres serwera
+     * @param initialPort port serwera
      */
     public PokerGuiFrame(String initialHost, int initialPort) {
         super("KosmiPoker — Poker 5-Card Draw (NIO GUI)");
+        this.serverHost = initialHost;
+        this.serverPort = initialPort;
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
         setMinimumSize(new Dimension(1040, 720));
         setSize(new Dimension(1320, 840));
         setLocationRelativeTo(null);
         getContentPane().setBackground(PokerTheme.BG_DEEP);
 
-        this.launcherPanel = new LobbyLauncherPanel(initialHost, initialPort, createLauncherListener());
+        this.launcherPanel = new LobbyLauncherPanel(createLauncherListener());
         this.tableCanvas = new PokerTableCanvas(state, this::onHeroCardClicked);
         this.sidebarPanel = new ActivitySidebarPanel(this::sendRawCommand);
         this.soundToggleButton = new LuxuryButton("Dźwięk: WŁ", LuxuryButton.Variant.GHOST);
@@ -96,7 +100,7 @@ public final class PokerGuiFrame extends JFrame {
         });
 
         cardLayout.show(rootPanel, VIEW_LAUNCHER);
-        connectAsync(initialHost, initialPort, true, this::requestLobbiesQuietly);
+        connectAsync(true, this::requestLobbiesQuietly);
     }
 
     private JPanel buildTableScreen() {
@@ -183,23 +187,13 @@ public final class PokerGuiFrame extends JFrame {
     private LobbyLauncherPanel.Listener createLauncherListener() {
         return new LobbyLauncherPanel.Listener() {
             @Override
-            public void onToggleConnect(String host, int port) {
-                if (networkClient != null && networkClient.isOpen()) {
-                    disconnectFromServer();
-                } else {
-                    connectAsync(host, port, false, PokerGuiFrame.this::requestLobbiesQuietly);
-                }
+            public void onRefreshLobbies() {
+                ensureConnectedAndRun(PokerGuiFrame.this::requestLobbiesQuietly);
             }
 
             @Override
-            public void onRefreshLobbies(String host, int port) {
-                ensureConnectedAndRun(host, port, PokerGuiFrame.this::requestLobbiesQuietly);
-            }
-
-            @Override
-            public void onCreateTable(
-                    String host, int port, String name, int players, int ante, int smallBet, int chips, int maxDraw) {
-                ensureConnectedAndRun(host, port, () -> {
+            public void onCreateTable(String name, int players, int ante, int smallBet, int chips, int maxDraw) {
+                ensureConnectedAndRun(() -> {
                     try {
                         networkClient.sendCreate(name, players, ante, smallBet, chips, maxDraw);
                         logOutgoing("CREATE " + name + " (" + players + " graczy)");
@@ -210,8 +204,8 @@ public final class PokerGuiFrame extends JFrame {
             }
 
             @Override
-            public void onJoinTable(String host, int port, String gameId, String name, Integer chips) {
-                ensureConnectedAndRun(host, port, () -> {
+            public void onJoinTable(String gameId, String name, Integer chips) {
+                ensureConnectedAndRun(() -> {
                     try {
                         networkClient.sendJoin(gameId, name, chips);
                         logOutgoing("JOIN " + gameId + " jako " + name);
@@ -223,24 +217,24 @@ public final class PokerGuiFrame extends JFrame {
         };
     }
 
-    private void ensureConnectedAndRun(String host, int port, Runnable afterConnect) {
+    private void ensureConnectedAndRun(Runnable afterConnect) {
         if (networkClient != null && networkClient.isOpen()) {
             afterConnect.run();
             return;
         }
-        connectAsync(host, port, false, afterConnect);
+        connectAsync(false, afterConnect);
     }
 
-    private void connectAsync(String host, int port, boolean silentOnFailure, Runnable onSuccess) {
+    private void connectAsync(boolean silentOnFailure, Runnable onSuccess) {
         if (!silentOnFailure) {
-            launcherPanel.showFeedback("Łączenie z " + host + ":" + port + "...", false);
+            launcherPanel.showFeedback("Łączenie z serwerem...", false);
         }
         SwingWorker<GuiPokerNetworkClient, Void> worker = new SwingWorker<>() {
             @Override
             protected GuiPokerNetworkClient doInBackground() throws Exception {
                 GuiPokerNetworkClient client = new GuiPokerNetworkClient(
-                        host,
-                        port,
+                        serverHost,
+                        serverPort,
                         line -> SwingUtilities.invokeLater(() -> handleServerLine(line)),
                         () -> SwingUtilities.invokeLater(() -> handleServerDisconnected()));
                 client.connect();
@@ -252,13 +246,14 @@ public final class PokerGuiFrame extends JFrame {
                 try {
                     networkClient = get();
                     launcherPanel.clearFeedback();
-                    launcherPanel.setConnectionState(true, host + ":" + port);
+                    launcherPanel.setConnectionState(true);
                     sidebarPanel.addEntry(state.appendActivity(
-                            ActivityEntry.Category.INFO, "POŁĄCZONO", "Serwer " + host + ":" + port));
+                            ActivityEntry.Category.INFO, "POŁĄCZONO", "Serwer " + serverHost + ":" + serverPort));
                     if (onSuccess != null) {
                         onSuccess.run();
                     }
                 } catch (Exception ex) {
+                    launcherPanel.setConnectionState(false);
                     if (!silentOnFailure) {
                         Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
                         launcherPanel.showFeedback("Błąd połączenia: " + cause.getMessage(), true);
@@ -296,7 +291,7 @@ public final class PokerGuiFrame extends JFrame {
         }
         state.resetTable();
         state.clearOpenLobbies();
-        launcherPanel.setConnectionState(false, "");
+        launcherPanel.setConnectionState(false);
         cardLayout.show(rootPanel, VIEW_LAUNCHER);
     }
 
@@ -305,7 +300,7 @@ public final class PokerGuiFrame extends JFrame {
         boolean wasInTable = state.isInTable();
         state.resetTable();
         state.clearOpenLobbies();
-        launcherPanel.setConnectionState(false, "");
+        launcherPanel.setConnectionState(false);
         cardLayout.show(rootPanel, VIEW_LAUNCHER);
         if (wasInTable) {
             launcherPanel.showFeedback("Połączenie z serwerem zostało zakończone.", true);

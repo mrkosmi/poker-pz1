@@ -260,13 +260,6 @@ public final class PokerTableCanvas extends JPanel {
         g2.setColor(new Color(224, 184, 72, 46));
         g2.setStroke(new BasicStroke(1.2f));
         g2.draw(betLine);
-
-        // Subtelny znak wodny na suknie
-        g2.setFont(PokerTheme.uiFont(Font.BOLD, 12f));
-        g2.setColor(new Color(255, 255, 255, 22));
-        String watermark = "5-CARD DRAW  •  FIXED LIMIT";
-        FontMetrics wfm = g2.getFontMetrics();
-        g2.drawString(watermark, (float) (cx - wfm.stringWidth(watermark) * 0.5), (float) (ty + betPad + 22));
     }
 
     private void drawCenterOverlay(Graphics2D g2, double cx, double cy, double tableW, double tableH) {
