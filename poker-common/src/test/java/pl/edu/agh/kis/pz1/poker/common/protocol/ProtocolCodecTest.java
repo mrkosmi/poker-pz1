@@ -35,8 +35,9 @@ class ProtocolCodecTest {
     @Test
     void roundTripsEveryClientAndServerMessageTypeWithExactWireFormat() {
         List<String> validLines = List.of(
-                // Klient -> Serwer (wszystkie 12 typów)
+                // Klient -> Serwer (wszystkie 13 typów)
                 "- - CREATE NAME=Łukasz PLAYERS=3 ANTE=10 SMALL_BET=20 CHIPS=500 MAX_DRAW=5",
+                "- - LIST",
                 "g1 - JOIN NAME=Żaneta CHIPS=300",
                 "g1 p1 START",
                 "g1 p1 CHECK",
@@ -51,13 +52,15 @@ class ProtocolCodecTest {
                 "- - QUIT",
                 "g1 p2 QUIT",
 
-                // Serwer -> Klient (wszystkie 11 typów)
+                // Serwer -> Klient (wszystkie 12 typów)
                 "g1 p1 WELCOME GAME=g1 PLAYER=p1 CHIPS=500",
                 "- - OK ACTION=QUIT",
                 "g1 p1 OK ACTION=START",
                 "- - ERR CODE=SYNTAX_ERROR",
                 "g1 p2 ERR CODE=OUT_OF_TURN",
                 "g1 - LOBBY PLAYERS=2/3 INITIATOR=p1 ANTE=10 SMALL_BET=10 BIG_BET=20 MIN_CHIPS=130 MAX_DRAW=5 MEMBERS=p1:Ala:500,p2:Jan:500",
+                "- - GAMES LOBBIES=-",
+                "- - GAMES LOBBIES=g1:Ala:1/3:10:10:130:5,g2:Jan:2/4:20:20:260:3",
                 "g1 p2 HAND CARDS=AS,TD,7H,7C,2S",
                 "g1 - TURN PLAYER=p1 PHASE=BET1 POT=30 CURRENT_BET=0 CALL=0 STEP=10 RAISES_LEFT=3",
                 "g1 - MOVE PLAYER=p1 ACTION=BET POT=40 CHIPS=480 CURRENT_BET=10",

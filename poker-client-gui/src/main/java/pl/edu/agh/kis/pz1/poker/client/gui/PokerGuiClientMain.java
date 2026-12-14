@@ -10,8 +10,8 @@ import pl.edu.agh.kis.pz1.poker.client.gui.ui.PokerGuiFrame;
  */
 public final class PokerGuiClientMain {
 
-    private static final String DEFAULT_HOST = "127.0.0.1";
-    private static final int DEFAULT_PORT = 8080;
+    private static final String DEFAULT_HOST = "srv38.mikr.us";
+    private static final int DEFAULT_PORT = 30128;
 
     private PokerGuiClientMain() {
     }
@@ -41,7 +41,7 @@ public final class PokerGuiClientMain {
         } catch (RuntimeException ex) {
             System.err.println("Błędne parametry: " + ex.getMessage());
             System.err.println("Użycie: java -jar poker-client-gui-1.0-SNAPSHOT-jar-with-dependencies.jar "
-                    + "[--host 127.0.0.1] [--port 8080]");
+                    + "[--host srv38.mikr.us] [--port 30128]");
             return;
         }
 

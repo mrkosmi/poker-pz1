@@ -89,4 +89,26 @@ class GuiGameStateTest {
         assertFalse(state.isInTable());
         assertNull(state.getGameId());
     }
+
+    @Test
+    void shouldParseOpenLobbiesFromGamesResponse() {
+        GuiGameState state = new GuiGameState();
+
+        GuiGameState.StateUpdate emptyUpd = state.apply(ProtocolCodec.parse("- - GAMES LOBBIES=-"));
+        assertTrue(emptyUpd.lobbiesUpdated());
+        assertTrue(state.getOpenLobbies().isEmpty());
+
+        GuiGameState.StateUpdate populatedUpd = state.apply(
+                ProtocolCodec.parse("- - GAMES LOBBIES=g1:Ala:1/3:10:10:130:5,g2:Jan:2/4:20:25:320:3"));
+        assertTrue(populatedUpd.lobbiesUpdated());
+        assertEquals(2, state.getOpenLobbies().size());
+
+        LobbySummary first = state.getOpenLobbies().getFirst();
+        assertEquals("g1", first.gameId());
+        assertEquals("Ala", first.initiatorName());
+        assertEquals(1, first.currentPlayers());
+        assertEquals(3, first.maxPlayers());
+        assertEquals(20, first.bigBet());
+        assertEquals(130, first.minChips());
+    }
 }

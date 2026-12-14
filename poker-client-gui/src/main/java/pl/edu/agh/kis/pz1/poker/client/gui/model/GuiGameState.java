@@ -35,6 +35,7 @@ public final class GuiGameState {
      * @param gameEnded czy rozdanie właśnie się zakończyło
      * @param leftTable czy lokalny gracz opuścił stół ({@code OK ACTION=LEAVE/QUIT})
      * @param errorCode kod błędu z ramki {@code ERR} lub {@code null}
+     * @param lobbiesUpdated czy zaktualizowano listę otwartych stołów ({@code GAMES})
      * @param activity nowy wpis historii zdarzeń lub {@code null}
      */
     public record StateUpdate(
@@ -44,10 +45,11 @@ public final class GuiGameState {
             boolean gameEnded,
             boolean leftTable,
             String errorCode,
+            boolean lobbiesUpdated,
             ActivityEntry activity) {
 
         static StateUpdate plain(ActivityEntry activity) {
-            return new StateUpdate(false, false, false, false, false, null, activity);
+            return new StateUpdate(false, false, false, false, false, null, false, activity);
         }
     }
 
@@ -75,6 +77,7 @@ public final class GuiGameState {
     private HandValue myHandValue;
     private final Set<Integer> selectedDrawIndices = new LinkedHashSet<>();
     private final List<ActivityEntry> activityLog = new ArrayList<>();
+    private final List<LobbySummary> openLobbies = new ArrayList<>();
 
     /**
      * Tworzy pusty stan klienta przed dołączeniem do stołu.
@@ -92,6 +95,7 @@ public final class GuiGameState {
         return switch (msg.type()) {
             case WELCOME -> handleWelcome(msg);
             case LOBBY -> handleLobby(msg);
+            case GAMES -> handleGames(msg);
             case HAND -> handleHand(msg);
             case TURN -> handleTurn(msg);
             case MOVE -> handleMove(msg);
@@ -436,6 +440,18 @@ public final class GuiGameState {
         return List.copyOf(activityLog);
     }
 
+    /** @return niemodyfikowalna lista ostatnio pobranych otwartych stołów ({@code GAMES}) */
+    public List<LobbySummary> getOpenLobbies() {
+        return List.copyOf(openLobbies);
+    }
+
+    /**
+     * Czyści zapamiętaną listę otwartych stołów (np. po rozłączeniu z serwerem).
+     */
+    public void clearOpenLobbies() {
+        openLobbies.clear();
+    }
+
     private StateUpdate handleWelcome(ProtocolMessage msg) {
         resetTable();
         this.gameId = msg.getParam("GAME");
@@ -503,7 +519,13 @@ public final class GuiGameState {
                 ActivityEntry.Category.INFO,
                 "TWOJE KARTY",
                 "Otrzymano 5 kart" + categoryText);
-        return new StateUpdate(true, false, false, false, false, null, entry);
+        return new StateUpdate(true, false, false, false, false, null, false, entry);
+    }
+
+    private StateUpdate handleGames(ProtocolMessage msg) {
+        openLobbies.clear();
+        openLobbies.addAll(LobbySummary.parseList(msg.getParam("LOBBIES")));
+        return new StateUpdate(false, false, false, false, false, null, true, null);
     }
 
     private StateUpdate handleTurn(ProtocolMessage msg) {
@@ -539,7 +561,7 @@ public final class GuiGameState {
                 ActivityEntry.Category.TURN,
                 PokerLabels.phase(nextPhase),
                 "Tura: " + displayName(currentTurnPlayerId) + " • pula " + pot);
-        return new StateUpdate(false, becameMyTurn, false, false, false, null, entry);
+        return new StateUpdate(false, becameMyTurn, false, false, false, null, false, entry);
     }
 
     private StateUpdate handleMove(ProtocolMessage msg) {
@@ -563,7 +585,7 @@ public final class GuiGameState {
                 ActivityEntry.Category.MOVE,
                 "RUCH",
                 displayName(actorId) + " → " + PokerLabels.action(action) + " (pula: " + pot + ")");
-        return new StateUpdate(false, false, true, false, false, null, entry);
+        return new StateUpdate(false, false, true, false, false, null, false, entry);
     }
 
     private StateUpdate handleDrawDone(ProtocolMessage msg) {
@@ -579,7 +601,7 @@ public final class GuiGameState {
                 ActivityEntry.Category.DRAW,
                 "WYMIANA",
                 displayName(actorId) + (count == 0 ? " zachował wszystkie karty" : " wymienił kart: " + count));
-        return new StateUpdate(false, false, true, false, false, null, entry);
+        return new StateUpdate(false, false, true, false, false, null, false, entry);
     }
 
     private StateUpdate handleState(ProtocolMessage msg) {
@@ -634,7 +656,7 @@ public final class GuiGameState {
                 ActivityEntry.Category.INFO,
                 "STATUS",
                 "Zsynchronizowano stan stołu (" + PokerLabels.phase(phase) + ")");
-        return new StateUpdate(handUpdated, false, false, false, false, null, entry);
+        return new StateUpdate(handUpdated, false, false, false, false, null, false, entry);
     }
 
     private StateUpdate handleShowdown(ProtocolMessage msg) {
@@ -683,7 +705,7 @@ public final class GuiGameState {
                 ActivityEntry.Category.END,
                 "KONIEC",
                 "Wygrana (" + reasonLabel + "): " + (winnersSummary.isEmpty() ? "-" : winnersSummary));
-        return new StateUpdate(false, false, false, true, false, null, entry);
+        return new StateUpdate(false, false, false, true, false, null, false, entry);
     }
 
     private StateUpdate handleOk(ProtocolMessage msg) {
@@ -694,7 +716,7 @@ public final class GuiGameState {
                     ActivityEntry.Category.INFO,
                     "OPUSZCZONO",
                     "Opuszczono stół (" + action + ")");
-            return new StateUpdate(false, false, false, false, true, null, entry);
+            return new StateUpdate(false, false, false, false, true, null, false, entry);
         }
         return StateUpdate.plain(null);
     }
@@ -705,7 +727,7 @@ public final class GuiGameState {
                 ActivityEntry.Category.ERROR,
                 "BŁĄD",
                 PokerLabels.errorDescription(code) + " [" + code + "]");
-        return new StateUpdate(false, false, false, false, false, code, entry);
+        return new StateUpdate(false, false, false, false, false, code, false, entry);
     }
 
     private void clearTransientActions() {

@@ -136,4 +136,75 @@ class TableEngineTest {
         engine.handleDisconnect(2);
         assertEquals(0, engine.activeRoomCount());
     }
+
+    @Test
+    void listsOnlyOpenLobbiesWithFreeSeatsAndBasicMetadata() {
+        RecordingSink sink = new RecordingSink();
+        TableEngine engine = new TableEngine(ServerConfig.defaults(0, 3), sink, Deck::standard);
+
+        // Brak gier -> LOBBIES=-
+        engine.handleLine(99, "- - LIST");
+        ProtocolMessage empty = sink.lastFor(99);
+        assertEquals(MessageType.GAMES, empty.type());
+        assertEquals("-", empty.getParam("LOBBIES"));
+
+        // g1: 1/3 (otwarte), g2: 2/2 (pełne, wykluczone z otwartych), g3: 1/4 (otwarte)
+        engine.handleLine(1, "- - CREATE NAME=Ala PLAYERS=3 ANTE=10 SMALL_BET=10 CHIPS=500 MAX_DRAW=5");
+        engine.handleLine(2, "- - CREATE NAME=Jan PLAYERS=2 ANTE=20 SMALL_BET=20 CHIPS=600 MAX_DRAW=3");
+        engine.handleLine(3, "g2 - JOIN NAME=Ola");
+        engine.handleLine(4, "- - CREATE NAME=Ewa PLAYERS=4 ANTE=15 SMALL_BET=25 CHIPS=1000 MAX_DRAW=4");
+
+        engine.handleLine(99, "- - LIST");
+        ProtocolMessage listMsg = sink.lastFor(99);
+        assertEquals(MessageType.GAMES, listMsg.type());
+        assertEquals("g1:Ala:1/3:10:10:130:5,g3:Ewa:1/4:15:25:315:4", listMsg.getParam("LOBBIES"));
+
+        // Po rozpoczęciu g2 nadal nie pojawia się na liście, a po dołączeniu do g1 aktualizuje się licznik graczy
+        engine.handleLine(2, "g2 p1 START");
+        engine.handleLine(5, "g1 - JOIN NAME=Kamil");
+        engine.handleLine(99, "- - LIST");
+        assertEquals("g1:Ala:2/3:10:10:130:5,g3:Ewa:1/4:15:25:315:4", sink.lastFor(99).getParam("LOBBIES"));
+    }
+
+    @Test
+    void pushesOpenLobbiesAutomaticallyToWatchersAndUnsubscribesOnJoinOrDisconnect() {
+        RecordingSink sink = new RecordingSink();
+        TableEngine engine = new TableEngine(ServerConfig.defaults(0, 2), sink, Deck::standard);
+
+        // Połączenie 50 subskrybuje aktualizacje lobby przez LIST
+        engine.handleLine(50, "- - LIST");
+        assertEquals(1, sink.forConn(50).size());
+        assertEquals("-", sink.lastFor(50).getParam("LOBBIES"));
+
+        // Utworzenie g1 automatycznie wypycha aktualizację GAMES do watcher'a 50 (bez kolejnego LIST!)
+        engine.handleLine(1, "- - CREATE NAME=Ala PLAYERS=2 ANTE=10 SMALL_BET=10 CHIPS=500 MAX_DRAW=5");
+        assertEquals(2, sink.forConn(50).size());
+        assertEquals("g1:Ala:1/2:10:10:130:5", sink.lastFor(50).getParam("LOBBIES"));
+
+        // Dołączenie gracza 2 zapełnia g1 (2/2) -> g1 znika z otwartych stołów, push LOBBIES=-
+        engine.handleLine(2, "g1 - JOIN NAME=Jan");
+        assertEquals(3, sink.forConn(50).size());
+        assertEquals("-", sink.lastFor(50).getParam("LOBBIES"));
+
+        // Rozpoczęcie już pełnej gry g1 nie zmienia listy otwartych stołów -> zero nadmiarowych ramek
+        engine.handleLine(1, "g1 p1 START");
+        assertEquals(3, sink.forConn(50).size());
+
+        // Watcher 50 sam tworzy stół g2 -> zostaje wypisany z subskrypcji i nie dostaje pushy po cudzym CREATE
+        engine.handleLine(50, "- - CREATE NAME=Kasia PLAYERS=3");
+        int countAfterOwnCreate = sink.forConn(50).size();
+        engine.handleLine(3, "- - CREATE NAME=Tomek PLAYERS=3");
+        assertEquals(countAfterOwnCreate, sink.forConn(50).size());
+
+        // Watcher 60 dostaje push po opuszczeniu lobby (LEAVE), a po rozłączeniu nie dostaje już nic
+        engine.handleLine(60, "- - LIST");
+        assertTrue(sink.lastFor(60).getParam("LOBBIES").contains("g3:Tomek:1/3"));
+        engine.handleLine(3, "g3 p1 LEAVE");
+        assertFalse(sink.lastFor(60).getParam("LOBBIES").contains("g3"));
+
+        int countBeforeDisconnect = sink.forConn(60).size();
+        engine.handleDisconnect(60);
+        engine.handleLine(4, "- - CREATE NAME=Marek PLAYERS=2");
+        assertEquals(countBeforeDisconnect, sink.forConn(60).size());
+    }
 }

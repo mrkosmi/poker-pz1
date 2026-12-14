@@ -42,6 +42,7 @@ class ClientCommandsTest {
         registry.executeLine("create Ala", ctx);
         registry.executeLine("create Ala 4", ctx);
         registry.executeLine("create Ala 3 10 20 500 4", ctx);
+        registry.executeLine("list", ctx);
         registry.executeLine("join g1 Jan", ctx);
         registry.executeLine("join g1 Jan 600", ctx);
         registry.executeLine("quit", ctx);
@@ -52,6 +53,7 @@ class ClientCommandsTest {
                 "- - CREATE NAME=Ala",
                 "- - CREATE NAME=Ala PLAYERS=4",
                 "- - CREATE NAME=Ala PLAYERS=3 ANTE=10 SMALL_BET=20 CHIPS=500 MAX_DRAW=4",
+                "- - LIST",
                 "g1 - JOIN NAME=Jan",
                 "g1 - JOIN NAME=Jan CHIPS=600",
                 "- - QUIT",
@@ -137,6 +139,11 @@ class ClientCommandsTest {
 
         assertTrue(ServerEventFormatter.format(ProtocolCodec.parse("g1 p1 OK ACTION=START"), session)
                 .contains("START"));
+        assertTrue(ServerEventFormatter.format(ProtocolCodec.parse("- - GAMES LOBBIES=-"), session)
+                .contains("brak otwartych stołów"));
+        assertTrue(ServerEventFormatter.format(
+                ProtocolCodec.parse("- - GAMES LOBBIES=g1:Ala:1/3:10:10:130:5"), session)
+                .contains("g1 (Ala, 1/3"));
         assertTrue(ServerEventFormatter.format(ProtocolCodec.parse("g1 p2 ERR CODE=OUT_OF_TURN"), session)
                 .contains("OUT_OF_TURN"));
 

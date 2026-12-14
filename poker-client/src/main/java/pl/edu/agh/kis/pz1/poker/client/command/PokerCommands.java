@@ -24,6 +24,7 @@ public final class PokerCommands {
      */
     public static void registerAll(CommandRegistry registry) {
         registry.register(new CreateCommand());
+        registry.register(new ListCommand());
         registry.register(new JoinCommand());
         registry.register(new SimpleActionCommand("start", "rozpocznij rozdanie (inicjator)", MessageType.START));
         registry.register(new SimpleActionCommand("check", "czekaj w licytacji", MessageType.CHECK));
@@ -99,6 +100,30 @@ public final class PokerCommands {
                 params.put(CREATE_OPTIONAL_KEYS[i - 1], tokens[i]);
             }
             context.send(new ProtocolMessage(null, null, MessageType.CREATE, params));
+        }
+    }
+
+    private static final class ListCommand implements ClientCommand {
+
+        @Override
+        public String name() {
+            return "list";
+        }
+
+        @Override
+        public String usage() {
+            return "list";
+        }
+
+        @Override
+        public String description() {
+            return "wyświetl otwarte stoły w fazie LOBBY";
+        }
+
+        @Override
+        public void execute(String rawArgs, ClientContext context) throws IOException {
+            requireNoArgs(name(), rawArgs);
+            context.send(ProtocolMessage.of(null, null, MessageType.LIST));
         }
     }
 

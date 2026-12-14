@@ -2,9 +2,11 @@ package pl.edu.agh.kis.pz1.poker.server;
 
 import java.security.SecureRandom;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import pl.edu.agh.kis.pz1.poker.common.protocol.MessageType;
@@ -35,6 +37,8 @@ public final class TableEngine {
     private final Supplier<Deck> deckSupplier;
     private final Map<String, GameRoom> rooms = new LinkedHashMap<>();
     private final Map<Integer, SessionBinding> bindings = new LinkedHashMap<>();
+    private final Set<Integer> lobbyWatchers = new LinkedHashSet<>();
+    private String lastBroadcastLobbies = ProtocolCodec.ABSENT_TOKEN;
     private int nextGameSeq = 1;
 
     /**
@@ -95,6 +99,7 @@ public final class TableEngine {
      * @param connId identyfikator rozłączonego połączenia
      */
     public void handleDisconnect(int connId) {
+        lobbyWatchers.remove(connId);
         SessionBinding binding = bindings.remove(connId);
         if (binding == null) {
             return;
@@ -119,6 +124,7 @@ public final class TableEngine {
     private void dispatch(int connId, ProtocolMessage msg) {
         switch (msg.type()) {
             case CREATE -> handleCreate(connId, msg);
+            case LIST -> handleList(connId);
             case JOIN -> handleJoin(connId, msg);
             case QUIT -> handleQuit(connId, msg);
             case START -> handleStart(connId, msg);
@@ -160,9 +166,71 @@ public final class TableEngine {
         room.playerConnections.put(playerId, connId);
         rooms.put(gameId, room);
         bindings.put(connId, new SessionBinding(gameId, playerId));
+        lobbyWatchers.remove(connId);
 
         sendWelcome(connId, gameId, playerId, creator.getChips());
         broadcastLobby(room);
+        broadcastOpenLobbiesIfChanged();
+    }
+
+    private void handleList(int connId) {
+        if (!isInActiveGame(connId)) {
+            lobbyWatchers.add(connId);
+        }
+        String value = buildOpenLobbiesValue();
+        lastBroadcastLobbies = value;
+        sink.send(connId, new ProtocolMessage(null, null, MessageType.GAMES, orderedMap("LOBBIES", value)));
+    }
+
+    private String buildOpenLobbiesValue() {
+        String lobbies = rooms.values().stream()
+                .filter(room -> room.game.getPhase() == GamePhase.LOBBY
+                        && room.game.getPlayers().size() < room.game.getConfig().expectedPlayers())
+                .map(this::formatOpenLobbyEntry)
+                .collect(Collectors.joining(","));
+        return lobbies.isEmpty() ? ProtocolCodec.ABSENT_TOKEN : lobbies;
+    }
+
+    private void broadcastOpenLobbiesIfChanged() {
+        String current = buildOpenLobbiesValue();
+        if (current.equals(lastBroadcastLobbies)) {
+            return;
+        }
+        lastBroadcastLobbies = current;
+        if (lobbyWatchers.isEmpty()) {
+            return;
+        }
+        ProtocolMessage msg = new ProtocolMessage(null, null, MessageType.GAMES, orderedMap("LOBBIES", current));
+        for (int watcherConnId : List.copyOf(lobbyWatchers)) {
+            if (isInActiveGame(watcherConnId)) {
+                lobbyWatchers.remove(watcherConnId);
+            } else {
+                sink.send(watcherConnId, msg);
+            }
+        }
+    }
+
+    private boolean isInActiveGame(int connId) {
+        SessionBinding binding = bindings.get(connId);
+        if (binding == null) {
+            return false;
+        }
+        GameRoom room = rooms.get(binding.gameId());
+        return room != null && room.game.getPhase() != GamePhase.END;
+    }
+
+    private String formatOpenLobbyEntry(GameRoom room) {
+        PokerGame game = room.game;
+        GameConfig cfg = game.getConfig();
+        String initiatorId = game.getInitiatorId();
+        String initiatorName = initiatorId != null ? game.getPlayer(initiatorId).getName() : "-";
+        return room.gameId
+                + ":" + initiatorName
+                + ":" + game.getPlayers().size() + "/" + cfg.expectedPlayers()
+                + ":" + cfg.ante()
+                + ":" + cfg.smallBet()
+                + ":" + cfg.minRequiredChips()
+                + ":" + cfg.maxDraw();
     }
 
     private void handleJoin(int connId, ProtocolMessage msg) {
@@ -183,9 +251,11 @@ public final class TableEngine {
         room.nextPlayerSeq++;
         room.playerConnections.put(playerId, connId);
         bindings.put(connId, new SessionBinding(room.gameId, playerId));
+        lobbyWatchers.remove(connId);
 
         sendWelcome(connId, room.gameId, playerId, joined.getChips());
         broadcastLobby(room);
+        broadcastOpenLobbiesIfChanged();
     }
 
     private void handleStart(int connId, ProtocolMessage msg) {
@@ -205,6 +275,7 @@ public final class TableEngine {
             }
         }
         broadcastTurn(room);
+        broadcastOpenLobbiesIfChanged();
     }
 
     private void handleBettingAction(int connId, ProtocolMessage msg) {
@@ -305,6 +376,7 @@ public final class TableEngine {
 
         String okGame = binding != null ? binding.gameId() : null;
         String okPlayer = binding != null ? binding.playerId() : null;
+        lobbyWatchers.remove(connId);
         sendOk(connId, okGame, okPlayer, MessageType.QUIT);
 
         if (binding != null) {
@@ -369,6 +441,7 @@ public final class TableEngine {
             } else {
                 broadcastLobby(room);
             }
+            broadcastOpenLobbiesIfChanged();
             return;
         }
 

@@ -126,6 +126,15 @@ public final class GuiPokerNetworkClient implements AutoCloseable {
     }
 
     /**
+     * Wysyła bezargumentowe żądanie listy gier z otwartym lobby ({@code LIST}).
+     *
+     * @throws IOException gdy wysyłka nie powiedzie się
+     */
+    public void sendListGames() throws IOException {
+        sendMessage(ProtocolMessage.of(null, null, MessageType.LIST));
+    }
+
+    /**
      * Wysyła żądanie dołączenia do istniejącego stołu ({@code JOIN}).
      *
      * @param gameId identyfikator stołu

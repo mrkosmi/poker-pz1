@@ -48,6 +48,7 @@ parameter = KEY , "=" , VALUE ;                  (* brak białych znaków w KEY 
 | Akcja | `GAME_ID` | `PLAYER_ID` | Dopuszczalna faza | Parametry (typ) | Odpowiedź poprawna | Typowe kody błędów |
 | --- | --- | --- | --- | --- | --- | --- |
 | `CREATE` | `-` | `-` | Brak aktywnej gry (lub poprzednia w `END`) | `NAME` (token UTF-8 bez `:` `,` `=`, wym.); opcj.: `PLAYERS` (int 2..4), `ANTE` (int > 0), `SMALL_BET` (int > 0), `CHIPS` (int >= min), `MAX_DRAW` (int 1..5) | `gX p1 WELCOME GAME=gX PLAYER=p1 CHIPS=...` + broadcast `LOBBY` | `INVALID_CONFIG`, `INSUFFICIENT_CHIPS`, `ALREADY_IN_GAME`, `INVALID_PARAM_VALUE` |
+| `LIST` | `-` | `-` | Dowolna | brak | `- - GAMES LOBBIES=-` lub `id:inicjator:n/max:ante:smallBet:minChips:maxDraw,...` | `INVALID_ID`, `UNKNOWN_PARAM` |
 | `JOIN` | wymagane | `-` | `LOBBY` | `NAME` (token UTF-8 bez `:` `,` `=`, wym.); opcj.: `CHIPS` (int >= min) | `gX pY WELCOME GAME=gX PLAYER=pY CHIPS=...` + broadcast `LOBBY` | `GAME_NOT_FOUND`, `GAME_FULL`, `INVALID_PHASE`, `INSUFFICIENT_CHIPS`, `ALREADY_IN_GAME` |
 | `START` | wymagane | wymagane | `LOBBY` (tylko inicjator) | brak | `OK ACTION=START`, prywatne `HAND` dla każdego gracza, broadcast `TURN` | `UNAUTHORIZED`, `NOT_ENOUGH_PLAYERS`, `INVALID_PHASE`, `IMPERSONATION` |
 | `CHECK` | wymagane | wymagane | `BET1`, `BET2` (własna tura) | brak | `OK ACTION=CHECK`, broadcast `MOVE`, następne `TURN` lub `SHOWDOWN`+`END` | `OUT_OF_TURN`, `INVALID_PHASE`, `INVALID_MOVE`, `IMPERSONATION` |
@@ -70,6 +71,7 @@ parameter = KEY , "=" , VALUE ;                  (* brak białych znaków w KEY 
 | `OK` | opcjonalne | opcjonalne | Nadawca żądania | `ACTION` | Potwierdzenie wykonania żądania (np. `START`, `BET`, `DRAW`, `LEAVE`, `QUIT`) |
 | `ERR` | opcjonalne | opcjonalne | Nadawca żądania | `CODE` | Kontrolowany błąd składniowy, uprawnień lub reguł gry |
 | `LOBBY` | wymagane | `-` | Wszyscy w grze | `PLAYERS` (`n/max`), `INITIATOR`, `ANTE`, `SMALL_BET`, `BIG_BET`, `MIN_CHIPS`, `MAX_DRAW`, `MEMBERS` (`id:name:chips,...`) | Aktualny stan poczekalni i konfiguracja stołu |
+| `GAMES` | `-` | `-` | Nadawca żądania `LIST` (oraz subskrybenci po zmianach w otwartych lobby) | `LOBBIES` (`-` lub lista `id:inicjator:n/max:ante:smallBet:minChips:maxDraw,...`) | Lista gier z otwartym lobby i wolnymi miejscami; po wysłaniu `LIST` klient spoza gry otrzymuje automatyczne aktualizacje push do czasu wejścia do stołu lub rozłączenia |
 | `HAND` | wymagane | wymagane | **Wyłącznie właściciel ręki** | `CARDS` (`AS,TD,7H,7C,2S`) | Prywatne rozdanie początkowe lub zaktualizowana ręka po `DRAW` |
 | `TURN` | wymagane | `-` | Wszyscy w grze | `PLAYER`, `PHASE`, `POT`, `CURRENT_BET`, `CALL`, `STEP`, `RAISES_LEFT` | Informacja o aktualnej fazie, puli i graczu uprawnionym do ruchu |
 | `MOVE` | wymagane | `-` | Wszyscy w grze | `PLAYER`, `ACTION`, `POT`, `CHIPS`, `CURRENT_BET` | Publiczne powiadomienie o wykonanym ruchu licytacji lub opuszczeniu gry |

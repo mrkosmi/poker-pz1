@@ -72,7 +72,7 @@ public final class PokerGuiFrame extends JFrame {
     public PokerGuiFrame(String initialHost, int initialPort) {
         super("Royal Flush — Poker 5-Card Draw (NIO GUI)");
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
-        setMinimumSize(new Dimension(1040, 700));
+        setMinimumSize(new Dimension(1040, 720));
         setSize(new Dimension(1320, 840));
         setLocationRelativeTo(null);
         getContentPane().setBackground(PokerTheme.BG_DEEP);
@@ -96,6 +96,7 @@ public final class PokerGuiFrame extends JFrame {
         });
 
         cardLayout.show(rootPanel, VIEW_LAUNCHER);
+        connectAsync(initialHost, initialPort, true, this::requestLobbiesQuietly);
     }
 
     private JPanel buildTableScreen() {
@@ -186,8 +187,13 @@ public final class PokerGuiFrame extends JFrame {
                 if (networkClient != null && networkClient.isOpen()) {
                     disconnectFromServer();
                 } else {
-                    connectAsync(host, port, null);
+                    connectAsync(host, port, false, PokerGuiFrame.this::requestLobbiesQuietly);
                 }
+            }
+
+            @Override
+            public void onRefreshLobbies(String host, int port) {
+                ensureConnectedAndRun(host, port, PokerGuiFrame.this::requestLobbiesQuietly);
             }
 
             @Override
@@ -222,11 +228,13 @@ public final class PokerGuiFrame extends JFrame {
             afterConnect.run();
             return;
         }
-        connectAsync(host, port, afterConnect);
+        connectAsync(host, port, false, afterConnect);
     }
 
-    private void connectAsync(String host, int port, Runnable onSuccess) {
-        launcherPanel.showFeedback("Łączenie z " + host + ":" + port + "...", false);
+    private void connectAsync(String host, int port, boolean silentOnFailure, Runnable onSuccess) {
+        if (!silentOnFailure) {
+            launcherPanel.showFeedback("Łączenie z " + host + ":" + port + "...", false);
+        }
         SwingWorker<GuiPokerNetworkClient, Void> worker = new SwingWorker<>() {
             @Override
             protected GuiPokerNetworkClient doInBackground() throws Exception {
@@ -251,13 +259,26 @@ public final class PokerGuiFrame extends JFrame {
                         onSuccess.run();
                     }
                 } catch (Exception ex) {
-                    Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
-                    launcherPanel.showFeedback("Błąd połączenia: " + cause.getMessage(), true);
-                    sound.playErrorTone();
+                    if (!silentOnFailure) {
+                        Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+                        launcherPanel.showFeedback("Błąd połączenia: " + cause.getMessage(), true);
+                        sound.playErrorTone();
+                    }
                 }
             }
         };
         worker.execute();
+    }
+
+    private void requestLobbiesQuietly() {
+        if (networkClient == null || !networkClient.isOpen() || state.isInTable()) {
+            return;
+        }
+        try {
+            networkClient.sendListGames();
+        } catch (IOException ignored) {
+            // Błąd odświeżania w tle obsłuży callback rozłączenia
+        }
     }
 
     private void disconnectFromServer() {
@@ -274,6 +295,7 @@ public final class PokerGuiFrame extends JFrame {
             client.close();
         }
         state.resetTable();
+        state.clearOpenLobbies();
         launcherPanel.setConnectionState(false, "");
         cardLayout.show(rootPanel, VIEW_LAUNCHER);
     }
@@ -282,6 +304,7 @@ public final class PokerGuiFrame extends JFrame {
         networkClient = null;
         boolean wasInTable = state.isInTable();
         state.resetTable();
+        state.clearOpenLobbies();
         launcherPanel.setConnectionState(false, "");
         cardLayout.show(rootPanel, VIEW_LAUNCHER);
         if (wasInTable) {
@@ -303,6 +326,11 @@ public final class PokerGuiFrame extends JFrame {
             sidebarPanel.addEntry(update.activity());
         }
 
+        if (update.lobbiesUpdated()) {
+            launcherPanel.setOpenLobbies(state.getOpenLobbies());
+            return;
+        }
+
         if (msg.type() == MessageType.WELCOME) {
             cardLayout.show(rootPanel, VIEW_TABLE);
             tableCanvas.showToast("Dołączono do stołu " + state.getGameId() + " jako " + state.getMyPlayerId(),
@@ -312,6 +340,7 @@ public final class PokerGuiFrame extends JFrame {
         if (update.leftTable()) {
             cardLayout.show(rootPanel, VIEW_LAUNCHER);
             launcherPanel.showFeedback("Opuszczono stół. Możesz utworzyć nowy lub dołączyć do innego.", false);
+            requestLobbiesQuietly();
             return;
         }
 
@@ -502,6 +531,7 @@ public final class PokerGuiFrame extends JFrame {
             }
             state.resetTable();
             cardLayout.show(rootPanel, VIEW_LAUNCHER);
+            requestLobbiesQuietly();
             return;
         }
         sendTableAction(MessageType.LEAVE);

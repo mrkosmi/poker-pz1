@@ -37,6 +37,7 @@ public final class ServerEventFormatter {
                     + " bigBet=" + p.get("BIG_BET")
                     + " minChips=" + p.get("MIN_CHIPS")
                     + " | skład: " + formatMembers(p.get("MEMBERS"));
+            case GAMES -> "[STOŁY] " + formatOpenLobbies(p.get("LOBBIES"));
             case HAND -> "[RĘKA " + session.formatPlayer(msg.playerId()) + "] "
                     + formatCards(p.get("CARDS"), true);
             case TURN -> "[TURA " + msg.gameId() + "] " + p.get("PHASE")
@@ -75,6 +76,21 @@ public final class ServerEventFormatter {
                     return parts.length == 3 ? parts[1] + " (" + parts[0] + "): " + parts[2] : entry;
                 })
                 .collect(Collectors.joining(", "));
+    }
+
+    private static String formatOpenLobbies(String lobbiesCsv) {
+        if (lobbiesCsv == null || ProtocolCodec.ABSENT_TOKEN.equals(lobbiesCsv)) {
+            return "brak otwartych stołów";
+        }
+        return Arrays.stream(lobbiesCsv.split(","))
+                .map(entry -> {
+                    String[] parts = entry.split(":");
+                    return parts.length == 7
+                            ? parts[0] + " (" + parts[1] + ", " + parts[2]
+                                    + ", ante=" + parts[3] + ", bet=" + parts[4] + ", min=" + parts[5] + ")"
+                            : entry;
+                })
+                .collect(Collectors.joining(" | "));
     }
 
     private static String formatStatePlayers(String playersCsv) {

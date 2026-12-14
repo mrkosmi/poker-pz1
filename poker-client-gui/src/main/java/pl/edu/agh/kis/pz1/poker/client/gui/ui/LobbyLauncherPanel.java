@@ -2,7 +2,10 @@ package pl.edu.agh.kis.pz1.poker.client.gui.ui;
 
 import java.awt.BasicStroke;
 import java.awt.BorderLayout;
+import java.awt.CardLayout;
 import java.awt.Color;
+import java.awt.Component;
+import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
@@ -13,26 +16,36 @@ import java.awt.GridBagLayout;
 import java.awt.GridLayout;
 import java.awt.Insets;
 import java.awt.RadialGradientPaint;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.awt.geom.Point2D;
 import java.awt.geom.RoundRectangle2D;
+import java.util.List;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
+import javax.swing.DefaultListModel;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
+import javax.swing.JList;
 import javax.swing.JPanel;
+import javax.swing.JScrollPane;
 import javax.swing.JTextField;
+import javax.swing.ListCellRenderer;
+import javax.swing.ListSelectionModel;
 import javax.swing.SwingConstants;
 import javax.swing.border.EmptyBorder;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
+import pl.edu.agh.kis.pz1.poker.client.gui.model.LobbySummary;
 import pl.edu.agh.kis.pz1.poker.client.gui.theme.PokerTheme;
 import pl.edu.agh.kis.pz1.poker.model.card.Suit;
 
 /**
- * Ekran startowy (Launcher) umożliwiający połączenie z serwerem TCP oraz utworzenie nowego stołu
- * ({@code CREATE}) lub dołączenie do istniejącej gry ({@code JOIN}).
+ * Ekran startowy (Launcher) umożliwiający połączenie z serwerem TCP, przeglądanie listy otwartych
+ * stołów ({@code LIST}/{@code GAMES}) oraz utworzenie nowego stołu ({@code CREATE}) lub dołączenie
+ * do istniejącej gry ({@code JOIN}).
  */
 public final class LobbyLauncherPanel extends JPanel {
 
@@ -47,6 +60,14 @@ public final class LobbyLauncherPanel extends JPanel {
          * @param port port TCP
          */
         void onToggleConnect(String host, int port);
+
+        /**
+         * Żądanie odświeżenia listy otwartych stołów ({@code LIST}).
+         *
+         * @param host adres serwera
+         * @param port port TCP
+         */
+        void onRefreshLobbies(String host, int port);
 
         /**
          * Żądanie utworzenia nowego stołu.
@@ -75,6 +96,9 @@ public final class LobbyLauncherPanel extends JPanel {
         void onJoinTable(String host, int port, String gameId, String name, Integer chips);
     }
 
+    private static final String LOBBIES_LIST_CARD = "LIST";
+    private static final String LOBBIES_EMPTY_CARD = "EMPTY";
+
     private final Listener listener;
 
     private final JTextField hostField;
@@ -90,11 +114,19 @@ public final class LobbyLauncherPanel extends JPanel {
     private final JComboBox<Integer> maxDrawCombo;
     private final JLabel stakesPreviewLabel;
 
+    private final DefaultListModel<LobbySummary> lobbiesModel = new DefaultListModel<>();
+    private final JList<LobbySummary> lobbiesList;
+    private final CardLayout lobbiesCardLayout = new CardLayout();
+    private final JPanel lobbiesContentPanel = new JPanel(lobbiesCardLayout);
+    private final JLabel lobbiesCountLabel;
+    private final JLabel lobbiesEmptyLabel;
+
     private final JTextField joinGameIdField;
     private final JTextField joinNameField;
     private final JTextField joinChipsField;
 
     private final JLabel feedbackLabel;
+    private boolean connected;
 
     /**
      * Tworzy ekran startowy z domyślnie wypełnionym adresem serwera.
@@ -108,9 +140,9 @@ public final class LobbyLauncherPanel extends JPanel {
         setLayout(new GridBagLayout());
         setOpaque(true);
 
-        JPanel rootCard = createGlassCard(24, new Insets(28, 32, 26, 32));
+        JPanel rootCard = createGlassCard(24, new Insets(24, 30, 22, 30));
         rootCard.setLayout(new BoxLayout(rootCard, BoxLayout.Y_AXIS));
-        rootCard.setPreferredSize(new Dimension(840, 620));
+        rootCard.setPreferredSize(new Dimension(940, 665));
 
         // Nagłówek kasyna
         JPanel header = new JPanel(new BorderLayout());
@@ -125,7 +157,7 @@ public final class LobbyLauncherPanel extends JPanel {
         title.setFont(PokerTheme.uiFont(Font.BOLD, 24f));
         title.setForeground(PokerTheme.GOLD_LIGHT);
 
-        JLabel subtitle = new JLabel("Sieciowy poker Fixed-Limit (Java NIO)  •  Wybierz stół lub otwórz nowy");
+        JLabel subtitle = new JLabel("Sieciowy poker Fixed-Limit (Java NIO)  •  Wybierz otwarty stół lub otwórz nowy");
         subtitle.setFont(PokerTheme.uiFont(Font.PLAIN, 13f));
         subtitle.setForeground(PokerTheme.TEXT_SECONDARY);
 
@@ -140,7 +172,7 @@ public final class LobbyLauncherPanel extends JPanel {
         connBar.setAlignmentX(LEFT_ALIGNMENT);
         connBar.setMaximumSize(new Dimension(Integer.MAX_VALUE, 58));
 
-        hostField = styledField(initialHost, 14);
+        hostField = styledField(initialHost, 16);
         portField = styledField(String.valueOf(initialPort), 6);
         connectButton = new LuxuryButton("Połącz", LuxuryButton.Variant.GLASS);
         connectButton.setPreferredSize(new Dimension(112, 34));
@@ -164,7 +196,7 @@ public final class LobbyLauncherPanel extends JPanel {
             }
         });
 
-        // Dwie kolumny: Utwórz stół | Dołącz do stołu
+        // Dwie kolumny: Utwórz stół | Dostępne stoły + Dołącz
         JPanel columns = new JPanel(new GridLayout(1, 2, 20, 0));
         columns.setOpaque(false);
         columns.setAlignmentX(LEFT_ALIGNMENT);
@@ -201,8 +233,9 @@ public final class LobbyLauncherPanel extends JPanel {
         prevGbc.gridx = 0;
         prevGbc.gridy = 6;
         prevGbc.gridwidth = 2;
-        prevGbc.anchor = GridBagConstraints.WEST;
-        prevGbc.insets = new Insets(8, 2, 0, 2);
+        prevGbc.anchor = GridBagConstraints.NORTHWEST;
+        prevGbc.weighty = 1.0;
+        prevGbc.insets = new Insets(10, 2, 0, 2);
         createForm.add(stakesPreviewLabel, prevGbc);
 
         DocumentListener previewUpdater = new DocumentListener() {
@@ -231,40 +264,102 @@ public final class LobbyLauncherPanel extends JPanel {
         createBtn.addActionListener(e -> submitCreate());
         createCard.add(createBtn, BorderLayout.SOUTH);
 
-        // --- Prawa karta: JOIN ---
+        // --- Prawa karta: DOSTĘPNE STOŁY + JOIN ---
         JPanel joinCard = createGlassCard(16, new Insets(18, 20, 18, 20));
-        joinCard.setLayout(new BorderLayout(0, 12));
+        joinCard.setLayout(new BorderLayout(0, 10));
 
-        JLabel joinHeader = new JLabel("DOŁĄCZ DO STOŁU");
+        // Nagłówek dostępnych stołów + przycisk Odśwież
+        JPanel joinTopHeader = new JPanel(new BorderLayout());
+        joinTopHeader.setOpaque(false);
+
+        JPanel titleWithCount = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        titleWithCount.setOpaque(false);
+        JLabel joinHeader = new JLabel("DOSTĘPNE STOŁY");
         joinHeader.setFont(PokerTheme.uiFont(Font.BOLD, 15f));
         joinHeader.setForeground(PokerTheme.EMERALD);
-        joinCard.add(joinHeader, BorderLayout.NORTH);
 
-        JPanel joinForm = new JPanel(new GridBagLayout());
-        joinForm.setOpaque(false);
-        joinGameIdField = styledField("g1", 14);
+        lobbiesCountLabel = new JLabel("(0)");
+        lobbiesCountLabel.setFont(PokerTheme.monoFont(Font.BOLD, 12.5f));
+        lobbiesCountLabel.setForeground(PokerTheme.TEXT_MUTED);
+        titleWithCount.add(joinHeader);
+        titleWithCount.add(lobbiesCountLabel);
+
+        LuxuryButton refreshBtn = new LuxuryButton("↻ Odśwież", LuxuryButton.Variant.GHOST);
+        refreshBtn.setPreferredSize(new Dimension(92, 28));
+        refreshBtn.setFont(PokerTheme.uiFont(Font.BOLD, 11.5f));
+        refreshBtn.addActionListener(e -> requestLobbiesRefresh());
+
+        joinTopHeader.add(titleWithCount, BorderLayout.WEST);
+        joinTopHeader.add(refreshBtn, BorderLayout.EAST);
+        joinCard.add(joinTopHeader, BorderLayout.NORTH);
+
+        // Środek prawej karty: Lista otwartych stołów + kompaktowy formularz JOIN
+        JPanel rightCenter = new JPanel(new BorderLayout(0, 10));
+        rightCenter.setOpaque(false);
+
+        joinGameIdField = styledField("", 14);
+        joinGameIdField.setToolTipText("Kliknij stół powyżej lub wpisz ID ręcznie (np. g1)");
         joinNameField = styledField("Gracz2", 14);
         joinChipsField = styledField("", 14);
         joinChipsField.setToolTipText("Pozostaw puste, aby użyć domyślnej puli żetonów stołu");
 
-        addFormRow(joinForm, 0, "ID stołu (np. g1)", joinGameIdField);
+        lobbiesList = new JList<>(lobbiesModel);
+        lobbiesList.setBackground(PokerTheme.BG_INPUT);
+        lobbiesList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        lobbiesList.setCellRenderer(new LobbyCellRenderer());
+        lobbiesList.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        lobbiesList.addListSelectionListener(e -> {
+            if (!e.getValueIsAdjusting()) {
+                LobbySummary selected = lobbiesList.getSelectedValue();
+                if (selected != null) {
+                    joinGameIdField.setText(selected.gameId());
+                }
+            }
+        });
+        lobbiesList.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                if (e.getClickCount() == 2) {
+                    LobbySummary selected = lobbiesList.getSelectedValue();
+                    if (selected != null) {
+                        joinGameIdField.setText(selected.gameId());
+                        submitJoin();
+                    }
+                }
+            }
+        });
+
+        JScrollPane lobbiesScroll = new JScrollPane(lobbiesList);
+        lobbiesScroll.setBorder(BorderFactory.createLineBorder(new Color(42, 56, 80), 1));
+        lobbiesScroll.getViewport().setBackground(PokerTheme.BG_INPUT);
+        lobbiesScroll.getVerticalScrollBar().setUnitIncrement(14);
+
+        JPanel emptyBox = new JPanel(new GridBagLayout());
+        emptyBox.setBackground(PokerTheme.BG_INPUT);
+        emptyBox.setBorder(BorderFactory.createLineBorder(new Color(42, 56, 80), 1));
+        lobbiesEmptyLabel = new JLabel(
+                "<html><center>Połącz się z serwerem,<br>aby zobaczyć otwarte stoły.</center></html>",
+                SwingConstants.CENTER);
+        lobbiesEmptyLabel.setFont(PokerTheme.uiFont(Font.PLAIN, 12.5f));
+        lobbiesEmptyLabel.setForeground(PokerTheme.TEXT_MUTED);
+        emptyBox.add(lobbiesEmptyLabel);
+
+        lobbiesContentPanel.setOpaque(false);
+        lobbiesContentPanel.setPreferredSize(new Dimension(0, 178));
+        lobbiesContentPanel.add(lobbiesScroll, LOBBIES_LIST_CARD);
+        lobbiesContentPanel.add(emptyBox, LOBBIES_EMPTY_CARD);
+        lobbiesCardLayout.show(lobbiesContentPanel, LOBBIES_EMPTY_CARD);
+
+        JPanel joinForm = new JPanel(new GridBagLayout());
+        joinForm.setOpaque(false);
+
+        addFormRow(joinForm, 0, "ID stołu", joinGameIdField);
         addFormRow(joinForm, 1, "Twoje imię", joinNameField);
         addFormRow(joinForm, 2, "Żetony (opcj.)", joinChipsField);
 
-        JLabel joinHint = new JLabel("<html><body style='width:240px;color:#9EACC2;font-size:11px;'>"
-                + "Wpisz identyfikator stołu otrzymany od inicjatora (np. <b>g1</b>). "
-                + "Jeśli nie jesteś jeszcze połączony, klient połączy się automatycznie."
-                + "</body></html>");
-        GridBagConstraints hintGbc = new GridBagConstraints();
-        hintGbc.gridx = 0;
-        hintGbc.gridy = 3;
-        hintGbc.gridwidth = 2;
-        hintGbc.anchor = GridBagConstraints.NORTHWEST;
-        hintGbc.weighty = 1.0;
-        hintGbc.insets = new Insets(14, 2, 0, 2);
-        joinForm.add(joinHint, hintGbc);
-
-        joinCard.add(joinForm, BorderLayout.CENTER);
+        rightCenter.add(lobbiesContentPanel, BorderLayout.CENTER);
+        rightCenter.add(joinForm, BorderLayout.SOUTH);
+        joinCard.add(rightCenter, BorderLayout.CENTER);
 
         LuxuryButton joinBtn = new LuxuryButton("DOŁĄCZ DO STOŁU", LuxuryButton.Variant.EMERALD);
         joinBtn.setPreferredSize(new Dimension(200, 44));
@@ -281,11 +376,11 @@ public final class LobbyLauncherPanel extends JPanel {
         feedbackLabel.setAlignmentX(LEFT_ALIGNMENT);
 
         rootCard.add(header);
-        rootCard.add(Box.createVerticalStrut(16));
-        rootCard.add(connBar);
-        rootCard.add(Box.createVerticalStrut(18));
-        rootCard.add(columns);
         rootCard.add(Box.createVerticalStrut(14));
+        rootCard.add(connBar);
+        rootCard.add(Box.createVerticalStrut(16));
+        rootCard.add(columns);
+        rootCard.add(Box.createVerticalStrut(12));
         rootCard.add(feedbackLabel);
 
         add(rootCard);
@@ -295,21 +390,60 @@ public final class LobbyLauncherPanel extends JPanel {
      * Aktualizuje wskaźnik stanu połączenia z serwerem.
      *
      * @param connected {@code true}, gdy klient jest połączony
-     * @param endpoint opis adresu serwera (np. {@code 127.0.0.1:8080})
+     * @param endpoint opis adresu serwera (np. {@code srv38.mikr.us:30128})
      */
     public void setConnectionState(boolean connected, String endpoint) {
+        this.connected = connected;
         if (connected) {
             connectionStatusLabel.setText("● Połączono (" + endpoint + ")");
             connectionStatusLabel.setForeground(PokerTheme.EMERALD);
             connectButton.setText("Rozłącz");
             hostField.setEnabled(false);
             portField.setEnabled(false);
+            updateEmptyStateText();
         } else {
             connectionStatusLabel.setText("● Rozłączono");
             connectionStatusLabel.setForeground(PokerTheme.TEXT_MUTED);
             connectButton.setText("Połącz");
             hostField.setEnabled(true);
             portField.setEnabled(true);
+            setOpenLobbies(List.of());
+        }
+    }
+
+    /**
+     * Aktualizuje wyświetlaną listę otwartych stołów otrzymaną z serwera ({@code GAMES}).
+     *
+     * @param lobbies lista otwartych stołów
+     */
+    public void setOpenLobbies(List<LobbySummary> lobbies) {
+        String previouslySelectedId = lobbiesList.getSelectedValue() != null
+                ? lobbiesList.getSelectedValue().gameId()
+                : null;
+
+        lobbiesModel.clear();
+        int restoreIdx = -1;
+        for (int i = 0; i < lobbies.size(); i++) {
+            LobbySummary summary = lobbies.get(i);
+            lobbiesModel.addElement(summary);
+            if (summary.gameId().equals(previouslySelectedId)) {
+                restoreIdx = i;
+            }
+        }
+
+        lobbiesCountLabel.setText("(" + lobbies.size() + ")");
+        lobbiesCountLabel.setForeground(lobbies.isEmpty() ? PokerTheme.TEXT_MUTED : PokerTheme.GOLD_LIGHT);
+
+        if (lobbies.isEmpty()) {
+            updateEmptyStateText();
+            lobbiesCardLayout.show(lobbiesContentPanel, LOBBIES_EMPTY_CARD);
+        } else {
+            lobbiesCardLayout.show(lobbiesContentPanel, LOBBIES_LIST_CARD);
+            if (restoreIdx >= 0) {
+                lobbiesList.setSelectedIndex(restoreIdx);
+            } else if (joinGameIdField.getText().trim().isEmpty()) {
+                joinGameIdField.setText(lobbies.getFirst().gameId());
+            }
         }
     }
 
@@ -329,6 +463,25 @@ public final class LobbyLauncherPanel extends JPanel {
      */
     public void clearFeedback() {
         feedbackLabel.setText(" ");
+    }
+
+    private void updateEmptyStateText() {
+        if (connected) {
+            lobbiesEmptyLabel.setText(
+                    "<html><center>Brak otwartych stołów w fazie LOBBY.<br>"
+                            + "Utwórz nowy stół po lewej lub kliknij <b>Odśwież</b>.</center></html>");
+        } else {
+            lobbiesEmptyLabel.setText(
+                    "<html><center>Połącz się z serwerem,<br>aby zobaczyć otwarte stoły.</center></html>");
+        }
+    }
+
+    private void requestLobbiesRefresh() {
+        clearFeedback();
+        Integer port = parsePositiveInt(portField.getText(), "Port musi być liczbą całkowitą > 0.");
+        if (port != null) {
+            listener.onRefreshLobbies(hostField.getText().trim(), port);
+        }
     }
 
     private void submitCreate() {
@@ -351,7 +504,7 @@ public final class LobbyLauncherPanel extends JPanel {
         Integer port = parsePositiveInt(portField.getText(), "Port musi być liczbą całkowitą > 0.");
         String gameId = joinGameIdField.getText().trim();
         if (gameId.isEmpty() || gameId.contains(" ")) {
-            showFeedback("Podaj poprawne ID stołu (np. g1).", true);
+            showFeedback("Wybierz stół z listy lub podaj poprawne ID (np. g1).", true);
             return;
         }
         String name = validateName(joinNameField.getText());
@@ -428,7 +581,6 @@ public final class LobbyLauncherPanel extends JPanel {
         g2.setPaint(bg);
         g2.fillRect(0, 0, w, h);
 
-        // Dekoracyjne subtelne symbole karciane w tle
         PlayingCardRenderer.drawSuit(g2, Suit.SPADES, w * 0.10, h * 0.22, 120, new Color(255, 255, 255, 7));
         PlayingCardRenderer.drawSuit(g2, Suit.DIAMONDS, w * 0.90, h * 0.25, 130, new Color(224, 184, 72, 9));
         PlayingCardRenderer.drawSuit(g2, Suit.HEARTS, w * 0.14, h * 0.80, 110, new Color(225, 45, 72, 8));
@@ -490,7 +642,7 @@ public final class LobbyLauncherPanel extends JPanel {
         lGbc.gridx = 0;
         lGbc.gridy = row;
         lGbc.anchor = GridBagConstraints.WEST;
-        lGbc.insets = new Insets(5, 2, 5, 12);
+        lGbc.insets = new Insets(4, 2, 4, 12);
         form.add(fieldLabel(label), lGbc);
 
         GridBagConstraints fGbc = new GridBagConstraints();
@@ -498,7 +650,85 @@ public final class LobbyLauncherPanel extends JPanel {
         fGbc.gridy = row;
         fGbc.fill = GridBagConstraints.HORIZONTAL;
         fGbc.weightx = 1.0;
-        fGbc.insets = new Insets(5, 0, 5, 2);
+        fGbc.insets = new Insets(4, 0, 4, 2);
         form.add(field, fGbc);
+    }
+
+    private static final class LobbyCellRenderer extends JPanel implements ListCellRenderer<LobbySummary> {
+
+        private LobbySummary item;
+        private boolean selected;
+
+        LobbyCellRenderer() {
+            setOpaque(false);
+            setPreferredSize(new Dimension(0, 56));
+        }
+
+        @Override
+        public Component getListCellRendererComponent(
+                JList<? extends LobbySummary> list,
+                LobbySummary value,
+                int index,
+                boolean isSelected,
+                boolean cellHasFocus) {
+            this.item = value;
+            this.selected = isSelected;
+            return this;
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            if (item == null) {
+                return;
+            }
+            Graphics2D g2 = (Graphics2D) g.create();
+            PokerTheme.applyHighQualityHints(g2);
+
+            int w = getWidth();
+            int h = getHeight();
+            RoundRectangle2D card = new RoundRectangle2D.Double(5, 3, w - 10, h - 6, 10, 10);
+            g2.setColor(selected ? new Color(18, 56, 46, 240) : new Color(18, 27, 44, 225));
+            g2.fill(card);
+            g2.setColor(selected ? PokerTheme.EMERALD : new Color(56, 72, 100));
+            g2.setStroke(new BasicStroke(selected ? 1.4f : 1.0f));
+            g2.draw(card);
+
+            // Lewy górny wiersz: ID stołu + Inicjator
+            String idText = item.gameId().toUpperCase();
+            g2.setFont(PokerTheme.monoFont(Font.BOLD, 11.5f));
+            var idFm = g2.getFontMetrics();
+            int pillW = idFm.stringWidth(idText) + 14;
+            int pillH = 20;
+            RoundRectangle2D idPill = new RoundRectangle2D.Double(14, 9, pillW, pillH, 8, 8);
+            g2.setColor(new Color(62, 48, 16, 230));
+            g2.fill(idPill);
+            g2.setColor(PokerTheme.GOLD);
+            g2.setStroke(new BasicStroke(0.9f));
+            g2.draw(idPill);
+            g2.setColor(PokerTheme.GOLD_LIGHT);
+            g2.drawString(idText, 14 + 7, 9 + (pillH + idFm.getAscent()) / 2 - 2);
+
+            g2.setFont(PokerTheme.uiFont(Font.BOLD, 13f));
+            g2.setColor(PokerTheme.TEXT_PRIMARY);
+            g2.drawString(item.initiatorName(), 14 + pillW + 9, 24);
+
+            // Prawy górny wiersz: liczba graczy
+            String playersText = item.currentPlayers() + "/" + item.maxPlayers() + " graczy";
+            g2.setFont(PokerTheme.monoFont(Font.BOLD, 11.5f));
+            var pFm = g2.getFontMetrics();
+            g2.setColor(PokerTheme.EMERALD);
+            g2.drawString(playersText, w - 16 - pFm.stringWidth(playersText), 24);
+
+            // Dolny wiersz: stawki
+            String details = "Ante " + item.ante()
+                    + "  •  Bet " + item.smallBet() + "/" + item.bigBet()
+                    + "  •  Min " + item.minChips()
+                    + "  •  Draw " + item.maxDraw();
+            g2.setFont(PokerTheme.monoFont(Font.PLAIN, 11f));
+            g2.setColor(PokerTheme.TEXT_SECONDARY);
+            g2.drawString(details, 15, 44);
+
+            g2.dispose();
+        }
     }
 }

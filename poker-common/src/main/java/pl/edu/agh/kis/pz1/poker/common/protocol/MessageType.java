@@ -13,6 +13,8 @@ public enum MessageType {
     // Klient -> Serwer
     CREATE(Direction.CLIENT_TO_SERVER, IdPolicy.FORBIDDEN, IdPolicy.FORBIDDEN,
             Set.of("NAME"), Set.of("PLAYERS", "ANTE", "SMALL_BET", "CHIPS", "MAX_DRAW")),
+    LIST(Direction.CLIENT_TO_SERVER, IdPolicy.FORBIDDEN, IdPolicy.FORBIDDEN,
+            Set.of(), Set.of()),
     JOIN(Direction.CLIENT_TO_SERVER, IdPolicy.REQUIRED, IdPolicy.FORBIDDEN,
             Set.of("NAME"), Set.of("CHIPS")),
     START(Direction.CLIENT_TO_SERVER, IdPolicy.REQUIRED, IdPolicy.REQUIRED,
@@ -46,6 +48,8 @@ public enum MessageType {
     LOBBY(Direction.SERVER_TO_CLIENT, IdPolicy.REQUIRED, IdPolicy.FORBIDDEN,
             Set.of("PLAYERS", "INITIATOR", "ANTE", "SMALL_BET", "BIG_BET", "MIN_CHIPS", "MAX_DRAW", "MEMBERS"),
             Set.of()),
+    GAMES(Direction.SERVER_TO_CLIENT, IdPolicy.FORBIDDEN, IdPolicy.FORBIDDEN,
+            Set.of("LOBBIES"), Set.of()),
     HAND(Direction.SERVER_TO_CLIENT, IdPolicy.REQUIRED, IdPolicy.REQUIRED,
             Set.of("CARDS"), Set.of()),
     TURN(Direction.SERVER_TO_CLIENT, IdPolicy.REQUIRED, IdPolicy.FORBIDDEN,
