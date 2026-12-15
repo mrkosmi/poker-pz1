@@ -73,8 +73,9 @@ public final class TexasHoldemGame extends AbstractPokerGame {
         phase = GamePhase.PRE_FLOP;
         currentBet = bigBlind;
         raisesInRound = 0;
+        minRaiseIncrement = bettingRules.initialRoundMinBet(config.smallBet(), betStepForPhase(GamePhase.PRE_FLOP));
         // 2 graczy (heads-up): zaczyna SB (indeks 0); 3-4 graczy: zaczyna gracz po BB (indeks 2)
-        currentTurnIndex = 2 % players.size();
+        startBettingTurnFrom(2 % players.size());
     }
 
     @Override

@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import pl.edu.agh.kis.pz1.poker.common.protocol.MessageType;
 import pl.edu.agh.kis.pz1.poker.common.protocol.ProtocolMessage;
 import pl.edu.agh.kis.pz1.poker.model.card.Deck;
+import pl.edu.agh.kis.pz1.poker.model.game.BettingLimit;
 import pl.edu.agh.kis.pz1.poker.model.game.PokerVariant;
 
 /**
@@ -52,6 +53,8 @@ class TableEngineTest {
         assertThrows(IllegalArgumentException.class, () -> new ServerConfig("0.0.0.0", 70000, 3, 10, 10, 1000, 5));
         assertThrows(IllegalArgumentException.class,
                 () -> new ServerConfig("0.0.0.0", 8080, null, 3, 10, 10, 1000, 5));
+        assertThrows(IllegalArgumentException.class,
+                () -> new ServerConfig("0.0.0.0", 8080, PokerVariant.FIVE_CARD_DRAW, null, 3, 10, 10, 1000, 5));
     }
 
     @Test
@@ -236,7 +239,13 @@ class TableEngineTest {
         // Równocześnie inny klient może utworzyć stół FIVE_CARD_DRAW na tym samym serwerze
         engine.handleLine(3, "- - CREATE NAME=Ola VARIANT=FIVE_CARD_DRAW PLAYERS=2");
         assertEquals("FIVE_CARD_DRAW", sink.lastFor(3).getParam("VARIANT"));
+        assertEquals("FIXED_LIMIT", sink.lastFor(3).getParam("LIMIT"));
         assertEquals("10", sink.lastFor(3).getParam("ANTE"));
         assertEquals("5", sink.lastFor(3).getParam("MAX_DRAW"));
+
+        // Stół No-Limit pozwala na małe stacki (MIN_CHIPS=10) i dowolne kwoty w BET/RAISE
+        engine.handleLine(4, "- - CREATE NAME=Ewa VARIANT=TEXAS_HOLDEM LIMIT=NO_LIMIT PLAYERS=2 SMALL_BET=10 CHIPS=50");
+        assertEquals("NO_LIMIT", sink.lastFor(4).getParam("LIMIT"));
+        assertEquals("10", sink.lastFor(4).getParam("MIN_CHIPS"));
     }
 }

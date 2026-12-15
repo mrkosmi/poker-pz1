@@ -4,27 +4,28 @@ import pl.edu.agh.kis.pz1.poker.model.exception.PokerException;
 import pl.edu.agh.kis.pz1.poker.model.exception.PokerException.ErrorCode;
 
 /**
- * Niezmienna konfiguracja pojedynczej gry w pokera w wariancie Fixed-Limit.
+ * Niezmienna konfiguracja pojedynczej gry w pokera łącząca ortogonalnie wariant gry
+ * ({@link PokerVariant}) oraz strukturę limitów licytacji ({@link BettingLimit}).
  *
- * <p>Obsługuje oba warianty z {@link PokerVariant}:
  * <ul>
- *   <li>{@link PokerVariant#FIVE_CARD_DRAW}: obowiązkowe {@code ante > 0}, limit wymiany {@code maxDraw}
- *       w zakresie {@code 1..5}, dwie rundy licytacji ({@code smallBet}, {@code bigBet}) i minimum
- *       żetonów {@code ante + 12 * smallBet}.</li>
- *   <li>{@link PokerVariant#TEXAS_HOLDEM}: blindy {@link #smallBlind()} i {@link #bigBlind()},
- *       {@code maxDraw == 0}, cztery rundy licytacji ({@code smallBet} w {@code PRE_FLOP}/{@code FLOP},
- *       {@code bigBet} w {@code TURN}/{@code RIVER}) i minimum żetonów {@code ante + 24 * smallBet}.</li>
+ *   <li>{@link BettingLimit#FIXED_LIMIT}: stały krok ({@code smallBet}/{@code bigBet}), limit 3 podbić
+ *       w rundzie, minimalne żetony {@code ante + 12 * smallBet} (5-Card Draw) lub
+ *       {@code ante + 24 * smallBet} (Texas Hold'em).</li>
+ *   <li>{@link BettingLimit#NO_LIMIT}: brak limitu podbić i górnego limitu zakładów, obsługa {@code all-in}
+ *       i pul bocznych, minimalne żetony {@code ante + smallBet}.</li>
  * </ul>
  *
  * @param variant wariant pokera ({@link PokerVariant#FIVE_CARD_DRAW} lub {@link PokerVariant#TEXAS_HOLDEM})
+ * @param bettingLimit struktura limitów ({@link BettingLimit#FIXED_LIMIT} lub {@link BettingLimit#NO_LIMIT})
  * @param expectedPlayers docelowa liczba graczy (od 2 do 4)
  * @param ante stawka ante ({@code > 0} dla 5-Card Draw, {@code >= 0} dla Texas Hold'em — domyślnie {@code 0})
- * @param smallBet mały krok zakładu Fixed-Limit ({@code > 0}; {@code bigBet = 2 * smallBet})
+ * @param smallBet stawka bazowa: mały krok Fixed-Limit / minimalny zakład i Big Blind w Texas Hold'em ({@code > 0})
  * @param startingChips domyślna liczba żetonów startowych gracza ({@code >= minRequiredChips()})
  * @param maxDraw limit wymienianych kart ({@code 1..5} dla 5-Card Draw, {@code 0} dla Texas Hold'em)
  */
 public record GameConfig(
         PokerVariant variant,
+        BettingLimit bettingLimit,
         int expectedPlayers,
         int ante,
         int smallBet,
@@ -40,11 +41,14 @@ public record GameConfig(
     public static final int MAX_BETS_PER_ROUND = 1 + MAX_RAISES_PER_ROUND;
 
     /**
-     * Waliduje spójność parametrów konfiguracji względem wybranego wariantu gry.
+     * Waliduje spójność parametrów konfiguracji względem wybranego wariantu gry i struktury limitów.
      */
     public GameConfig {
         if (variant == null) {
             throw new PokerException(ErrorCode.INVALID_CONFIG, "Wariant gry nie może być null");
+        }
+        if (bettingLimit == null) {
+            throw new PokerException(ErrorCode.INVALID_CONFIG, "Struktura limitów nie może być null");
         }
         if (expectedPlayers < MIN_PLAYERS || expectedPlayers > MAX_PLAYERS) {
             throw new PokerException(ErrorCode.INVALID_CONFIG,
@@ -73,7 +77,7 @@ public record GameConfig(
                         "Wariant Texas Hold'em nie obsługuje wymiany kart (oczekiwano maxDraw=0), podano: " + maxDraw);
             }
         }
-        int minRequired = computeMinRequiredChips(variant, ante, smallBet);
+        int minRequired = BettingRules.forLimit(bettingLimit).minRequiredChips(variant, ante, smallBet);
         if (startingChips < minRequired) {
             throw new PokerException(ErrorCode.INVALID_CONFIG,
                     "Domyślne żetony startowe muszą wynosić co najmniej " + minRequired
@@ -82,7 +86,27 @@ public record GameConfig(
     }
 
     /**
-     * Konstruktor pomocniczy zachowujący kompatybilność dla wariantu 5-Card Draw.
+     * Konstruktor pomocniczy z domyślnym trybem {@link BettingLimit#FIXED_LIMIT}.
+     *
+     * @param variant wariant pokera
+     * @param expectedPlayers liczba graczy (2..4)
+     * @param ante stawka ante
+     * @param smallBet mały krok zakładu / Big Blind
+     * @param startingChips domyślne żetony startowe
+     * @param maxDraw limit wymiany kart
+     */
+    public GameConfig(
+            PokerVariant variant,
+            int expectedPlayers,
+            int ante,
+            int smallBet,
+            int startingChips,
+            int maxDraw) {
+        this(variant, BettingLimit.FIXED_LIMIT, expectedPlayers, ante, smallBet, startingChips, maxDraw);
+    }
+
+    /**
+     * Konstruktor pomocniczy zachowujący kompatybilność dla wariantu 5-Card Draw Fixed-Limit.
      *
      * @param expectedPlayers liczba graczy (2..4)
      * @param ante stawka ante ({@code > 0})
@@ -91,7 +115,8 @@ public record GameConfig(
      * @param maxDraw limit wymiany kart ({@code 1..5})
      */
     public GameConfig(int expectedPlayers, int ante, int smallBet, int startingChips, int maxDraw) {
-        this(PokerVariant.FIVE_CARD_DRAW, expectedPlayers, ante, smallBet, startingChips, maxDraw);
+        this(PokerVariant.FIVE_CARD_DRAW, BettingLimit.FIXED_LIMIT,
+                expectedPlayers, ante, smallBet, startingChips, maxDraw);
     }
 
     /**
@@ -122,13 +147,12 @@ public record GameConfig(
     }
 
     /**
-     * Zwraca minimalną liczbę żetonów wymaganą od gracza na wejściu do gry, równą maksymalnemu
-     * możliwemu kosztowi całego rozdania w wariancie Fixed-Limit.
+     * Zwraca minimalną liczbę żetonów wymaganą od gracza na wejściu do gry zgodnie ze strukturą limitów.
      *
      * @return minimalna wymagana liczba żetonów
      */
     public int minRequiredChips() {
-        return computeMinRequiredChips(variant, ante, smallBet);
+        return BettingRules.forLimit(bettingLimit).minRequiredChips(variant, ante, smallBet);
     }
 
     /**
@@ -138,10 +162,11 @@ public record GameConfig(
      * @param ante stawka ante ({@code > 0})
      * @param smallBet krok zakładu w {@code BET1} ({@code > 0})
      * @param startingChips domyślne żetony startowe ({@code >= minRequiredChips()})
-     * @return gotowa konfiguracja 5-Card Draw
+     * @return gotowa konfiguracja 5-Card Draw Fixed-Limit
      */
     public static GameConfig standard(int expectedPlayers, int ante, int smallBet, int startingChips) {
-        return new GameConfig(PokerVariant.FIVE_CARD_DRAW, expectedPlayers, ante, smallBet, startingChips, HAND_SIZE);
+        return new GameConfig(PokerVariant.FIVE_CARD_DRAW, BettingLimit.FIXED_LIMIT,
+                expectedPlayers, ante, smallBet, startingChips, HAND_SIZE);
     }
 
     /**
@@ -150,10 +175,11 @@ public record GameConfig(
      * @param expectedPlayers liczba graczy (2..4)
      * @param ante stawka ante oraz {@code smallBet} ({@code > 0})
      * @param startingChips domyślne żetony startowe ({@code >= minRequiredChips()})
-     * @return gotowa konfiguracja 5-Card Draw
+     * @return gotowa konfiguracja 5-Card Draw Fixed-Limit
      */
     public static GameConfig standard(int expectedPlayers, int ante, int startingChips) {
-        return new GameConfig(PokerVariant.FIVE_CARD_DRAW, expectedPlayers, ante, ante, startingChips, HAND_SIZE);
+        return new GameConfig(PokerVariant.FIVE_CARD_DRAW, BettingLimit.FIXED_LIMIT,
+                expectedPlayers, ante, ante, startingChips, HAND_SIZE);
     }
 
     /**
@@ -162,17 +188,37 @@ public record GameConfig(
      * @param expectedPlayers liczba graczy (2..4)
      * @param smallBet mały krok zakładu i wysokość Big Blinda ({@code > 0})
      * @param startingChips domyślne żetony startowe ({@code >= 24 * smallBet})
-     * @return gotowa konfiguracja Texas Hold'em
+     * @return gotowa konfiguracja Texas Hold'em Fixed-Limit
      */
     public static GameConfig texasHoldem(int expectedPlayers, int smallBet, int startingChips) {
-        return new GameConfig(PokerVariant.TEXAS_HOLDEM, expectedPlayers, 0, smallBet, startingChips, 0);
+        return new GameConfig(PokerVariant.TEXAS_HOLDEM, BettingLimit.FIXED_LIMIT,
+                expectedPlayers, 0, smallBet, startingChips, 0);
     }
 
-    private static int computeMinRequiredChips(PokerVariant variant, int ante, int smallBet) {
-        int bigBet = 2 * smallBet;
-        if (variant == PokerVariant.TEXAS_HOLDEM) {
-            return ante + 2 * MAX_BETS_PER_ROUND * (smallBet + bigBet);
-        }
-        return ante + MAX_BETS_PER_ROUND * (smallBet + bigBet);
+    /**
+     * Tworzy konfigurację Texas Hold'em No-Limit ze stawkami SB/BB i pełną obsługą {@code all-in}.
+     *
+     * @param expectedPlayers liczba graczy (2..4)
+     * @param bigBlind minimalny zakład i wysokość Big Blinda ({@code > 0})
+     * @param startingChips domyślne żetony startowe ({@code >= bigBlind})
+     * @return gotowa konfiguracja Texas Hold'em No-Limit
+     */
+    public static GameConfig noLimitHoldem(int expectedPlayers, int bigBlind, int startingChips) {
+        return new GameConfig(PokerVariant.TEXAS_HOLDEM, BettingLimit.NO_LIMIT,
+                expectedPlayers, 0, bigBlind, startingChips, 0);
+    }
+
+    /**
+     * Tworzy konfigurację 5-Card Draw No-Limit ze standardowym limitem wymiany 5 kart.
+     *
+     * @param expectedPlayers liczba graczy (2..4)
+     * @param ante stawka ante ({@code > 0})
+     * @param minBet minimalny zakład otwierający ({@code > 0})
+     * @param startingChips domyślne żetony startowe ({@code >= ante + minBet})
+     * @return gotowa konfiguracja 5-Card Draw No-Limit
+     */
+    public static GameConfig noLimitDraw(int expectedPlayers, int ante, int minBet, int startingChips) {
+        return new GameConfig(PokerVariant.FIVE_CARD_DRAW, BettingLimit.NO_LIMIT,
+                expectedPlayers, ante, minBet, startingChips, HAND_SIZE);
     }
 }

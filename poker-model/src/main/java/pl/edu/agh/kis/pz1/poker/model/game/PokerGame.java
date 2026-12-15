@@ -22,6 +22,15 @@ public interface PokerGame {
     PokerVariant getVariant();
 
     /**
+     * Zwraca strukturę limitów licytacji tej gry ({@link BettingLimit#FIXED_LIMIT} lub {@link BettingLimit#NO_LIMIT}).
+     *
+     * @return struktura limitów licytacji
+     */
+    default BettingLimit getBettingLimit() {
+        return getConfig().bettingLimit();
+    }
+
+    /**
      * Zwraca niezmienną konfigurację stołu.
      *
      * @return konfiguracja gry
@@ -71,16 +80,17 @@ public interface PokerGame {
     int getRaisesInRound();
 
     /**
-     * Zwraca stały krok zakładu dla bieżącej fazy licytacji lub {@code 0} poza licytacją.
+     * Zwraca minimalny zakład lub minimalny krok podbicia dla bieżącej fazy licytacji albo {@code 0} poza licytacją.
      *
-     * @return krok zakładu w bieżącej fazie
+     * @return krok zakładu / minimalny krok podbicia w bieżącej fazie
      */
     int getRoundBetStep();
 
     /**
-     * Zwraca liczbę pozostałych dozwolonych podbić w bieżącej rundzie licytacji.
+     * Zwraca liczbę pozostałych dozwolonych podbić w bieżącej rundzie licytacji
+     * ({@code 0..3} w Fixed-Limit, {@link BettingRules#UNLIMITED_RAISES} w No-Limit lub {@code 0} poza licytacją).
      *
-     * @return pozostałe podbicia lub {@code 0} poza licytacją
+     * @return pozostałe podbicia, {@code -1} dla braku limitu lub {@code 0} poza licytacją
      */
     int getRemainingRaises();
 
@@ -174,25 +184,46 @@ public interface PokerGame {
     void check(String playerId);
 
     /**
-     * Otwiera licytację stałym zakładem bieżącej rundy ({@code BET}).
+     * Otwiera licytację domyślnym zakładem bieżącej rundy ({@code BET}): stały krok w Fixed-Limit
+     * albo minimalny zakład (lub all-in) w No-Limit.
      *
      * @param playerId identyfikator aktywnego gracza
      */
     void bet(String playerId);
 
     /**
-     * Wyrównuje aktualną stawkę ({@code CALL}) w bieżącej rundzie licytacji.
+     * Otwiera licytację jawną kwotą ({@code BET AMOUNT=...}) w trybie {@link BettingLimit#NO_LIMIT}.
+     * W trybie Fixed-Limit rzuca {@link PokerException} z kodem {@link ErrorCode#INVALID_MOVE}.
+     *
+     * @param playerId identyfikator aktywnego gracza
+     * @param amount kwota zakładu ({@code >= minBet} lub pełny stack przy all-in)
+     */
+    void bet(String playerId, int amount);
+
+    /**
+     * Wyrównuje aktualną stawkę ({@code CALL}) w bieżącej rundzie licytacji (w No-Limit przy mniejszym
+     * stacku wykonuje automatyczny skrócony {@code all-in}).
      *
      * @param playerId identyfikator aktywnego gracza
      */
     void call(String playerId);
 
     /**
-     * Podbija stawkę o stały krok bieżącej rundy ({@code RAISE}).
+     * Podbija stawkę o domyślny krok bieżącej rundy ({@code RAISE}): stały krok w Fixed-Limit
+     * albo minimalne podbicie (lub all-in) w No-Limit.
      *
      * @param playerId identyfikator aktywnego gracza
      */
     void raise(String playerId);
+
+    /**
+     * Podbija stawkę do wskazanej docelowej kwoty w rundzie ({@code RAISE AMOUNT=...} — „podbij DO”)
+     * w trybie {@link BettingLimit#NO_LIMIT}.
+     *
+     * @param playerId identyfikator aktywnego gracza
+     * @param targetBet docelowy poziom {@code currentBet} po podbiciu
+     */
+    void raise(String playerId, int targetBet);
 
     /**
      * Pasuje bieżące rozdanie ({@code FOLD}).

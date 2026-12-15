@@ -44,6 +44,8 @@ class ClientCommandsTest {
         registry.executeLine("create Ala 3 10 20 500 4", ctx);
         registry.executeLine("create-draw Ala 3 10 20 500 4", ctx);
         registry.executeLine("create-holdem Ala 2 10 400", ctx);
+        registry.executeLine("create-nl-draw Ala 2 10 10 100 5", ctx);
+        registry.executeLine("create-nl-holdem Ala 2 10 200", ctx);
         registry.executeLine("list", ctx);
         registry.executeLine("join g1 Jan", ctx);
         registry.executeLine("join g1 Jan 600", ctx);
@@ -55,8 +57,10 @@ class ClientCommandsTest {
                 "- - CREATE NAME=Ala",
                 "- - CREATE NAME=Ala PLAYERS=4",
                 "- - CREATE NAME=Ala PLAYERS=3 ANTE=10 SMALL_BET=20 CHIPS=500 MAX_DRAW=4",
-                "- - CREATE NAME=Ala VARIANT=FIVE_CARD_DRAW PLAYERS=3 ANTE=10 SMALL_BET=20 CHIPS=500 MAX_DRAW=4",
-                "- - CREATE NAME=Ala VARIANT=TEXAS_HOLDEM PLAYERS=2 SMALL_BET=10 CHIPS=400",
+                "- - CREATE NAME=Ala VARIANT=FIVE_CARD_DRAW LIMIT=FIXED_LIMIT PLAYERS=3 ANTE=10 SMALL_BET=20 CHIPS=500 MAX_DRAW=4",
+                "- - CREATE NAME=Ala VARIANT=TEXAS_HOLDEM LIMIT=FIXED_LIMIT PLAYERS=2 SMALL_BET=10 CHIPS=400",
+                "- - CREATE NAME=Ala VARIANT=FIVE_CARD_DRAW LIMIT=NO_LIMIT PLAYERS=2 ANTE=10 SMALL_BET=10 CHIPS=100 MAX_DRAW=5",
+                "- - CREATE NAME=Ala VARIANT=TEXAS_HOLDEM LIMIT=NO_LIMIT PLAYERS=2 SMALL_BET=10 CHIPS=200",
                 "- - LIST",
                 "g1 - JOIN NAME=Jan",
                 "g1 - JOIN NAME=Jan CHIPS=600",
@@ -81,8 +85,10 @@ class ClientCommandsTest {
         registry.executeLine("start", ctx);
         registry.executeLine("check", ctx);
         registry.executeLine("bet", ctx);
+        registry.executeLine("bet 50", ctx);
         registry.executeLine("call", ctx);
         registry.executeLine("raise", ctx);
+        registry.executeLine("raise 120", ctx);
         registry.executeLine("fold", ctx);
         registry.executeLine("draw -", ctx);
         registry.executeLine("draw 0,2,4", ctx);
@@ -95,8 +101,10 @@ class ClientCommandsTest {
                 "g1 p2 START",
                 "g1 p2 CHECK",
                 "g1 p2 BET",
+                "g1 p2 BET AMOUNT=50",
                 "g1 p2 CALL",
                 "g1 p2 RAISE",
+                "g1 p2 RAISE AMOUNT=120",
                 "g1 p2 FOLD",
                 "g1 p2 DRAW CARDS=-",
                 "g1 p2 DRAW CARDS=0,2,4",
@@ -135,10 +143,10 @@ class ClientCommandsTest {
         assertTrue(ServerEventFormatter.format(welcome, session).contains("gracz p1"));
 
         ProtocolMessage lobby = ProtocolCodec.parse(
-                "g1 - LOBBY VARIANT=FIVE_CARD_DRAW PLAYERS=2/3 INITIATOR=p1 ANTE=10 SMALL_BET=10 BIG_BET=20 MIN_CHIPS=130 MAX_DRAW=5 MEMBERS=p1:Ala:500,p2:Jan:500");
+                "g1 - LOBBY VARIANT=FIVE_CARD_DRAW LIMIT=FIXED_LIMIT PLAYERS=2/3 INITIATOR=p1 ANTE=10 SMALL_BET=10 BIG_BET=20 MIN_CHIPS=130 MAX_DRAW=5 MEMBERS=p1:Ala:500,p2:Jan:500");
         session.updateFromServer(lobby);
         String formattedLobby = ServerEventFormatter.format(lobby, session);
-        assertTrue(formattedLobby.contains("FIVE_CARD_DRAW"));
+        assertTrue(formattedLobby.contains("FIVE_CARD_DRAW / FIXED_LIMIT"));
         assertTrue(formattedLobby.contains("inicjator: Ala (p1)"));
         assertTrue(formattedLobby.contains("Ala (p1): 500, Jan (p2): 500"));
 
@@ -161,6 +169,9 @@ class ClientCommandsTest {
         assertTrue(ServerEventFormatter.format(ProtocolCodec.parse(
                 "g1 - TURN PLAYER=p1 PHASE=BET1 POT=20 CURRENT_BET=0 CALL=0 STEP=10 RAISES_LEFT=3"), session)
                 .contains("ruch: Ala (p1)"));
+        assertTrue(ServerEventFormatter.format(ProtocolCodec.parse(
+                "g1 - TURN PLAYER=p1 PHASE=PRE_FLOP POT=15 CURRENT_BET=10 CALL=5 STEP=10 RAISES_LEFT=-1"), session)
+                .contains("podbicia=bez limitu"));
         assertTrue(ServerEventFormatter.format(ProtocolCodec.parse(
                 "g1 - MOVE PLAYER=p1 ACTION=BET POT=30 CHIPS=480 CURRENT_BET=10"), session)
                 .contains("Ala (p1) -> BET"));
@@ -209,7 +220,8 @@ class ClientCommandsTest {
         assertThrows(IllegalArgumentException.class, () -> registry.executeLine("join g1 a 500 extra", ctx));
         assertThrows(IllegalArgumentException.class, () -> registry.executeLine("quit extra", ctx));
         assertThrows(IllegalArgumentException.class, () -> registry.executeLine("help extra", ctx));
-        assertThrows(IllegalArgumentException.class, () -> registry.executeLine("bet 20", ctx));
+        assertThrows(IllegalArgumentException.class, () -> registry.executeLine("bet 20 extra", ctx));
+        assertThrows(IllegalArgumentException.class, () -> registry.executeLine("raise 40 extra", ctx));
         assertThrows(IllegalArgumentException.class, () -> registry.executeLine("draw", ctx));
         assertThrows(ProtocolException.class, () -> registry.executeLine("create Ala:1", ctx));
     }

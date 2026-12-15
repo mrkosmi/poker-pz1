@@ -30,7 +30,8 @@ public final class ServerEventFormatter {
                     + " | żetony: " + p.get("CHIPS");
             case OK -> "[OK] " + p.get("ACTION");
             case ERR -> "[BŁĄD] " + p.get("CODE");
-            case LOBBY -> "[LOBBY " + msg.gameId() + " | " + p.get("VARIANT") + "] Gracze: " + p.get("PLAYERS")
+            case LOBBY -> "[LOBBY " + msg.gameId() + " | " + p.get("VARIANT") + " / " + p.get("LIMIT") + "] Gracze: "
+                    + p.get("PLAYERS")
                     + " | inicjator: " + session.formatPlayer(p.get("INITIATOR"))
                     + " | ante=" + p.get("ANTE")
                     + " smallBet=" + p.get("SMALL_BET")
@@ -48,7 +49,7 @@ public final class ServerEventFormatter {
                     + " | zakład: " + p.get("CURRENT_BET")
                     + " (CALL=" + p.get("CALL")
                     + ", krok=" + p.get("STEP")
-                    + ", podbicia=" + p.get("RAISES_LEFT") + ")";
+                    + ", podbicia=" + formatRaisesLeft(p.get("RAISES_LEFT")) + ")";
             case MOVE -> "[RUCH " + msg.gameId() + "] " + session.formatPlayer(p.get("PLAYER"))
                     + " -> " + p.get("ACTION")
                     + " (pula: " + p.get("POT")
@@ -114,6 +115,10 @@ public final class ServerEventFormatter {
                     return parts.length == 2 ? session.formatPlayer(parts[0]) + ": " + parts[1] : entry;
                 })
                 .collect(Collectors.joining(", "));
+    }
+
+    private static String formatRaisesLeft(String raisesLeft) {
+        return "-1".equals(raisesLeft) ? "bez limitu" : raisesLeft;
     }
 
     private static String formatBoardPart(String boardCsv) {

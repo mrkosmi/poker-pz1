@@ -16,6 +16,7 @@ import pl.edu.agh.kis.pz1.poker.common.protocol.MessageType;
 import pl.edu.agh.kis.pz1.poker.common.protocol.ProtocolCodec;
 import pl.edu.agh.kis.pz1.poker.common.protocol.ProtocolException;
 import pl.edu.agh.kis.pz1.poker.common.protocol.ProtocolMessage;
+import pl.edu.agh.kis.pz1.poker.model.game.BettingLimit;
 import pl.edu.agh.kis.pz1.poker.model.game.PokerVariant;
 
 /**
@@ -107,20 +108,29 @@ public final class GuiPokerNetworkClient implements AutoCloseable {
      * Wysyła żądanie utworzenia nowego stołu ({@code CREATE}).
      *
      * @param variant wybrany wariant pokera
+     * @param limit wybrana struktura limitów licytacji
      * @param name imię gracza
      * @param players liczba graczy ({@code 2..4})
      * @param ante wartość ante
-     * @param smallBet mały zakład
+     * @param smallBet mały zakład / Big Blind
      * @param chips początkowe żetony
      * @param maxDraw limit wymienianych kart ({@code 1..5} dla 5-Card Draw, {@code 0} dla Texas Hold'em)
      * @throws IOException gdy wysyłka nie powiedzie się
      */
     public void sendCreate(
-            PokerVariant variant, String name, int players, int ante, int smallBet, int chips, int maxDraw)
+            PokerVariant variant,
+            BettingLimit limit,
+            String name,
+            int players,
+            int ante,
+            int smallBet,
+            int chips,
+            int maxDraw)
             throws IOException {
         Map<String, String> params = new LinkedHashMap<>();
         params.put("NAME", name);
         params.put("VARIANT", variant.name());
+        params.put("LIMIT", limit.name());
         params.put("PLAYERS", String.valueOf(players));
         params.put("ANTE", String.valueOf(ante));
         params.put("SMALL_BET", String.valueOf(smallBet));
@@ -166,6 +176,19 @@ public final class GuiPokerNetworkClient implements AutoCloseable {
      */
     public void sendAction(String gameId, String playerId, MessageType type) throws IOException {
         sendMessage(ProtocolMessage.of(gameId, playerId, type));
+    }
+
+    /**
+     * Wysyła akcję {@code BET} lub {@code RAISE} z jawną kwotą {@code AMOUNT} (tryb No-Limit).
+     *
+     * @param gameId identyfikator gry
+     * @param playerId identyfikator gracza
+     * @param type {@link MessageType#BET} lub {@link MessageType#RAISE}
+     * @param amount kwota zakładu lub docelowy zakład podbicia
+     * @throws IOException gdy wysyłka nie powiedzie się
+     */
+    public void sendBetWithAmount(String gameId, String playerId, MessageType type, int amount) throws IOException {
+        sendMessage(new ProtocolMessage(gameId, playerId, type, Map.of("AMOUNT", String.valueOf(amount))));
     }
 
     /**

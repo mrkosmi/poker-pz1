@@ -32,6 +32,7 @@ import pl.edu.agh.kis.pz1.poker.common.protocol.MessageType;
 import pl.edu.agh.kis.pz1.poker.common.protocol.ProtocolCodec;
 import pl.edu.agh.kis.pz1.poker.common.protocol.ProtocolException;
 import pl.edu.agh.kis.pz1.poker.common.protocol.ProtocolMessage;
+import pl.edu.agh.kis.pz1.poker.model.game.BettingLimit;
 import pl.edu.agh.kis.pz1.poker.model.game.GamePhase;
 import pl.edu.agh.kis.pz1.poker.model.game.PokerVariant;
 
@@ -194,11 +195,18 @@ public final class PokerGuiFrame extends JFrame {
 
             @Override
             public void onCreateTable(
-                    PokerVariant variant, String name, int players, int ante, int smallBet, int chips, int maxDraw) {
+                    PokerVariant variant,
+                    BettingLimit limit,
+                    String name,
+                    int players,
+                    int ante,
+                    int smallBet,
+                    int chips,
+                    int maxDraw) {
                 ensureConnectedAndRun(() -> {
                     try {
-                        networkClient.sendCreate(variant, name, players, ante, smallBet, chips, maxDraw);
-                        logOutgoing("CREATE " + variant + " " + name + " (" + players + " graczy)");
+                        networkClient.sendCreate(variant, limit, name, players, ante, smallBet, chips, maxDraw);
+                        logOutgoing("CREATE " + variant + " " + limit + " " + name + " (" + players + " graczy)");
                     } catch (IOException ex) {
                         handleNetworkFailure("Nie udało się utworzyć stołu: " + ex.getMessage());
                     }
@@ -369,12 +377,15 @@ public final class PokerGuiFrame extends JFrame {
 
     private void refreshTableChrome() {
         tableIdBadge.setText("STÓŁ " + (state.getGameId() != null ? state.getGameId().toUpperCase() : "-")
-                + " • " + PokerLabels.variant(state.getVariant()));
+                + " • " + PokerLabels.variant(state.getVariant())
+                + " (" + PokerLabels.bettingLimit(state.getBettingLimit()) + ")");
         phaseBadge.setText(PokerLabels.phase(state.getPhase()));
+        String betLabel = state.getBettingLimit() == BettingLimit.NO_LIMIT
+                ? "No-Limit (min " + state.getSmallBet() + ")"
+                : "Bet " + state.getSmallBet() + "/" + state.getBigBet();
         stakesBadge.setText(state.getVariant() == PokerVariant.TEXAS_HOLDEM
-                ? "Blinds " + Math.max(1, state.getSmallBet() / 2) + "/" + state.getSmallBet()
-                        + "  •  Bet " + state.getSmallBet() + "/" + state.getBigBet()
-                : "Ante " + state.getAnte() + "  •  Bet " + state.getSmallBet() + "/" + state.getBigBet());
+                ? "Blinds " + Math.max(1, state.getSmallBet() / 2) + "/" + state.getSmallBet() + "  •  " + betLabel
+                : "Ante " + state.getAnte() + "  •  " + betLabel);
         rebuildActionDock();
         tableCanvas.repaint();
     }
@@ -423,7 +434,34 @@ public final class PokerGuiFrame extends JFrame {
                 actionDock.add(callBtn);
             }
 
-            if (state.canBet()) {
+            if (state.getBettingLimit() == BettingLimit.NO_LIMIT && (state.canBet() || state.canRaise())) {
+                int minAmt = state.getNoLimitMinAmount();
+                int maxAmt = state.getNoLimitMaxAmount();
+                MessageType actionType = state.canBet() ? MessageType.BET : MessageType.RAISE;
+                String actionLabel = state.canBet() ? "POSTAW" : "PODBIJ DO";
+
+                JTextField amountField = new JTextField(String.valueOf(minAmt), 5);
+                amountField.setFont(PokerTheme.monoFont(Font.BOLD, 14f));
+                amountField.setForeground(PokerTheme.GOLD_LIGHT);
+                amountField.setCaretColor(PokerTheme.GOLD_LIGHT);
+                amountField.setBackground(PokerTheme.BG_INPUT);
+                amountField.setHorizontalAlignment(JTextField.CENTER);
+                amountField.setPreferredSize(new Dimension(84, 44));
+                amountField.setBorder(BorderFactory.createCompoundBorder(
+                        BorderFactory.createLineBorder(PokerTheme.BORDER_GOLD_SOFT, 1, true),
+                        new EmptyBorder(4, 6, 4, 6)));
+                actionDock.add(amountField);
+
+                LuxuryButton wagerBtn = new LuxuryButton(actionLabel, "min " + minAmt, LuxuryButton.Variant.GOLD);
+                wagerBtn.setPreferredSize(new Dimension(148, 48));
+                wagerBtn.addActionListener(e -> submitNoLimitWager(actionType, amountField.getText()));
+                actionDock.add(wagerBtn);
+
+                LuxuryButton allInBtn = new LuxuryButton("ALL-IN", String.valueOf(maxAmt), LuxuryButton.Variant.CRIMSON);
+                allInBtn.setPreferredSize(new Dimension(126, 48));
+                allInBtn.addActionListener(e -> sendTableBetWithAmount(actionType, maxAmt));
+                actionDock.add(allInBtn);
+            } else if (state.canBet()) {
                 LuxuryButton betBtn = new LuxuryButton(
                         "POSTAW", "+" + state.getBetStep() + " [B]", LuxuryButton.Variant.GOLD);
                 betBtn.setPreferredSize(new Dimension(156, 48));
@@ -480,6 +518,28 @@ public final class PokerGuiFrame extends JFrame {
             sound.playCardFlick();
             rebuildActionDock();
             tableCanvas.repaint();
+        }
+    }
+
+    private void submitNoLimitWager(MessageType type, String rawAmount) {
+        try {
+            int amount = Integer.parseInt(rawAmount.trim());
+            sendTableBetWithAmount(type, amount);
+        } catch (NumberFormatException ex) {
+            sound.playErrorTone();
+            tableCanvas.showToast("Podaj poprawną liczbę całkowitą jako kwotę zakładu.", true, 3000);
+        }
+    }
+
+    private void sendTableBetWithAmount(MessageType type, int amount) {
+        if (networkClient == null || !networkClient.isOpen() || !state.isInTable()) {
+            return;
+        }
+        try {
+            networkClient.sendBetWithAmount(state.getGameId(), state.getMyPlayerId(), type, amount);
+            logOutgoing(type.name() + " " + amount);
+        } catch (IOException ex) {
+            handleNetworkFailure("Błąd wysyłania akcji " + type.name() + ": " + ex.getMessage());
         }
     }
 

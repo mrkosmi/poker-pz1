@@ -14,6 +14,7 @@ import pl.edu.agh.kis.pz1.poker.model.card.Card;
 import pl.edu.agh.kis.pz1.poker.model.eval.HandCategory;
 import pl.edu.agh.kis.pz1.poker.model.eval.HandEvaluator;
 import pl.edu.agh.kis.pz1.poker.model.eval.HandValue;
+import pl.edu.agh.kis.pz1.poker.model.game.BettingLimit;
 import pl.edu.agh.kis.pz1.poker.model.game.GamePhase;
 import pl.edu.agh.kis.pz1.poker.model.game.PokerVariant;
 
@@ -57,6 +58,7 @@ public final class GuiGameState {
     private String gameId;
     private String myPlayerId;
     private PokerVariant variant = PokerVariant.FIVE_CARD_DRAW;
+    private BettingLimit bettingLimit = BettingLimit.FIXED_LIMIT;
     private GamePhase phase;
     private int expectedPlayers = 3;
     private String initiatorId;
@@ -120,6 +122,7 @@ public final class GuiGameState {
         this.gameId = null;
         this.myPlayerId = null;
         this.variant = PokerVariant.FIVE_CARD_DRAW;
+        this.bettingLimit = BettingLimit.FIXED_LIMIT;
         this.phase = null;
         this.initiatorId = null;
         this.currentTurnPlayerId = null;
@@ -264,10 +267,47 @@ public final class GuiGameState {
     /**
      * Zwraca, czy lokalny gracz może wykonać {@code RAISE}.
      *
-     * @return {@code true} w fazie licytacji, w swojej turze, gdy {@code currentBet > 0} i {@code raisesLeft > 0}
+     * @return {@code true} w fazie licytacji, w swojej turze, gdy istnieje zakład i wolne podbicie / żetony
      */
     public boolean canRaise() {
-        return isBettingTurn() && currentBet > 0 && raisesLeft > 0;
+        if (!isBettingTurn() || currentBet <= 0 || raisesLeft == 0) {
+            return false;
+        }
+        if (bettingLimit == BettingLimit.NO_LIMIT) {
+            PlayerView me = getMyPlayer();
+            return me != null && me.chips() > callAmount;
+        }
+        return true;
+    }
+
+    /**
+     * Zwraca minimalną poprawną kwotę dla {@code BET} lub minimalny docelowy zakład dla {@code RAISE} w No-Limit.
+     *
+     * @return minimalna kwota (ograniczona maksymalnym możliwym zakładem gracza)
+     */
+    public int getNoLimitMinAmount() {
+        int max = getNoLimitMaxAmount();
+        if (max <= 0) {
+            return 0;
+        }
+        int min = currentBet == 0 ? betStep : currentBet + betStep;
+        return Math.min(min, max);
+    }
+
+    /**
+     * Zwraca maksymalną kwotę dla {@code BET} lub maksymalny docelowy zakład ({@code all-in}) dla {@code RAISE}.
+     *
+     * @return maksymalna kwota zakładu / podbicia w bieżącej rundzie
+     */
+    public int getNoLimitMaxAmount() {
+        PlayerView me = getMyPlayer();
+        if (me == null) {
+            return 0;
+        }
+        if (currentBet == 0) {
+            return me.chips();
+        }
+        return Math.max(0, currentBet - callAmount) + me.chips();
     }
 
     /**
@@ -364,6 +404,11 @@ public final class GuiGameState {
     /** @return wariant pokera bieżącego stołu */
     public PokerVariant getVariant() {
         return variant;
+    }
+
+    /** @return struktura limitów licytacji bieżącego stołu */
+    public BettingLimit getBettingLimit() {
+        return bettingLimit;
     }
 
     /** @return aktualna faza gry lub {@code null} */
@@ -500,6 +545,7 @@ public final class GuiGameState {
     private StateUpdate handleLobby(ProtocolMessage msg) {
         this.phase = GamePhase.LOBBY;
         this.variant = parseVariant(msg.getParam("VARIANT"), variant);
+        this.bettingLimit = parseBettingLimit(msg.getParam("LIMIT"), bettingLimit);
         this.initiatorId = msg.getParam("INITIATOR");
         this.ante = parseIntSafe(msg.getParam("ANTE"), ante);
         this.smallBet = parseIntSafe(msg.getParam("SMALL_BET"), smallBet);
@@ -843,6 +889,17 @@ public final class GuiGameState {
         combined.addAll(myHand);
         combined.addAll(communityCards);
         myHandValue = HandEvaluator.evaluateBestFive(combined);
+    }
+
+    private static BettingLimit parseBettingLimit(String value, BettingLimit fallback) {
+        if (value == null) {
+            return fallback;
+        }
+        try {
+            return BettingLimit.fromToken(value);
+        } catch (RuntimeException ex) {
+            return fallback;
+        }
     }
 
     private static PokerVariant parseVariant(String value, PokerVariant fallback) {

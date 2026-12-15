@@ -14,18 +14,20 @@ import pl.edu.agh.kis.pz1.poker.model.exception.PokerException;
 import pl.edu.agh.kis.pz1.poker.model.exception.PokerException.ErrorCode;
 
 /**
- * Wspólna klasa bazowa silników gier w pokera (wzorzec Template Method).
+ * Wspólna klasa bazowa silników gier w pokera (wzorzec Template Method + kompozycja ze strategią
+ * {@link BettingRules}).
  *
  * <p>Implementuje całą wspólną mechanikę niezależną od wariantu: zarządzanie {@code LOBBY},
- * walidację i obsługę stałej licytacji Fixed-Limit ({@code CHECK}, {@code BET}, {@code CALL},
- * {@code RAISE}, {@code FOLD}), obsługę rozłączeń oraz rozliczenie puli przy zakończeniu pasem
- * i na wyłożeniu kart ({@code SHOWDOWN} wraz z podziałem reszty żetonów). Konkretne warianty
- * dostarczają jedynie metod-haków opisujących rozdanie, przejścia faz i ocenę ręki.
+ * obsługę licytacji ({@code CHECK}, {@code BET}, {@code CALL}, {@code RAISE}, {@code FOLD}) dla
+ * {@link BettingLimit#FIXED_LIMIT} oraz {@link BettingLimit#NO_LIMIT} (w tym {@code all-in} i
+ * automatyczny runout), obsługę rozłączeń oraz rozliczenie puli głównej i pul bocznych
+ * ({@link SidePotCalculator}) przy zakończeniu pasem lub na {@code SHOWDOWN}.
  */
 public abstract class AbstractPokerGame implements PokerGame {
 
     @Getter
     protected final GameConfig config;
+    protected final BettingRules bettingRules;
     protected final Deck deck;
     protected final List<Player> players = new ArrayList<>();
 
@@ -36,6 +38,7 @@ public abstract class AbstractPokerGame implements PokerGame {
     protected int currentTurnIndex = -1;
     @Getter
     protected int currentBet;
+    protected int minRaiseIncrement;
     @Getter
     protected int raisesInRound;
     @Getter
@@ -51,6 +54,7 @@ public abstract class AbstractPokerGame implements PokerGame {
      */
     protected AbstractPokerGame(GameConfig config, Deck deck) {
         this.config = Objects.requireNonNull(config, "Konfiguracja gry nie może być null");
+        this.bettingRules = BettingRules.forLimit(config.bettingLimit());
         this.deck = Objects.requireNonNull(deck, "Talia nie może być null");
         if (config.variant() != getVariant()) {
             throw new PokerException(ErrorCode.INVALID_CONFIG,
@@ -127,55 +131,37 @@ public abstract class AbstractPokerGame implements PokerGame {
 
     @Override
     public void bet(String playerId) {
-        Player player = requireBettingTurn(playerId);
-        if (currentBet > 0) {
-            throw new PokerException(ErrorCode.INVALID_MOVE,
-                    "Zakład już istnieje (" + currentBet + ") — użyj CALL lub RAISE");
-        }
+        executeBet(playerId, null);
+    }
 
-        int step = getRoundBetStep();
-        player.betChips(step);
-        pot += step;
-        currentBet = step;
-        resetOtherActivePlayersActed(player);
-        player.markActed();
-        advanceAfterBettingAction();
+    @Override
+    public void bet(String playerId, int amount) {
+        executeBet(playerId, amount);
     }
 
     @Override
     public void call(String playerId) {
         Player player = requireBettingTurn(playerId);
-        int toCall = currentBet - player.getCurrentRoundBet();
-        if (toCall <= 0) {
+        int rawToCall = currentBet - player.getCurrentRoundBet();
+        if (rawToCall <= 0) {
             throw new PokerException(ErrorCode.INVALID_MOVE, "Brak kwoty do wyrównania — użyj CHECK");
         }
 
-        player.betChips(toCall);
-        pot += toCall;
+        int paid = Math.min(rawToCall, player.getChips());
+        player.betChips(paid);
+        pot += paid;
         player.markActed();
         advanceAfterBettingAction();
     }
 
     @Override
     public void raise(String playerId) {
-        Player player = requireBettingTurn(playerId);
-        if (currentBet == 0) {
-            throw new PokerException(ErrorCode.INVALID_MOVE, "Brak aktywnego zakładu — użyj BET");
-        }
-        if (raisesInRound >= GameConfig.MAX_RAISES_PER_ROUND) {
-            throw new PokerException(ErrorCode.INVALID_MOVE,
-                    "Osiągnięto limit " + GameConfig.MAX_RAISES_PER_ROUND + " podbić w tej rundzie");
-        }
+        executeRaise(playerId, null);
+    }
 
-        int targetBet = currentBet + getRoundBetStep();
-        int added = targetBet - player.getCurrentRoundBet();
-        player.betChips(added);
-        pot += added;
-        currentBet = targetBet;
-        raisesInRound++;
-        resetOtherActivePlayersActed(player);
-        player.markActed();
-        advanceAfterBettingAction();
+    @Override
+    public void raise(String playerId, int targetBet) {
+        executeRaise(playerId, targetBet);
     }
 
     @Override
@@ -229,17 +215,17 @@ public abstract class AbstractPokerGame implements PokerGame {
     @Override
     public int getCallAmount(String playerId) {
         Player player = requirePlayer(playerId);
-        return Math.max(0, currentBet - player.getCurrentRoundBet());
+        return Math.min(player.getChips(), Math.max(0, currentBet - player.getCurrentRoundBet()));
     }
 
     @Override
     public int getRoundBetStep() {
-        return isBettingPhase(phase) ? betStepForPhase(phase) : 0;
+        return isBettingPhase(phase) ? minRaiseIncrement : 0;
     }
 
     @Override
     public int getRemainingRaises() {
-        return isBettingPhase(phase) ? GameConfig.MAX_RAISES_PER_ROUND - raisesInRound : 0;
+        return isBettingPhase(phase) ? bettingRules.remainingRaises(raisesInRound) : 0;
     }
 
     @Override
@@ -313,10 +299,32 @@ public abstract class AbstractPokerGame implements PokerGame {
         phase = nextPhase;
         currentBet = 0;
         raisesInRound = 0;
+        minRaiseIncrement = isBettingPhase(nextPhase)
+                ? bettingRules.initialRoundMinBet(config.smallBet(), betStepForPhase(nextPhase))
+                : 0;
         for (Player player : players) {
             player.resetForNewPhase();
         }
-        currentTurnIndex = findNextPlayerIndex(-1, p -> !p.isFolded());
+        if (isBettingPhase(nextPhase)) {
+            if (countPlayersAbleToBet() <= 1) {
+                currentTurnIndex = -1;
+                onBettingRoundFinished();
+                return;
+            }
+            currentTurnIndex = findNextPlayerIndex(-1, p -> !p.isFolded() && !p.isAllIn());
+        } else {
+            currentTurnIndex = findNextPlayerIndex(-1, p -> !p.isFolded());
+        }
+    }
+
+    protected final void startBettingTurnFrom(int startSeat) {
+        int firstIndex = findNextPlayerIndex(startSeat - 1, this::needsBettingAction);
+        if (firstIndex == -1) {
+            currentTurnIndex = -1;
+            onBettingRoundFinished();
+            return;
+        }
+        currentTurnIndex = firstIndex;
     }
 
     protected final Player requirePlayer(String playerId) {
@@ -345,39 +353,63 @@ public abstract class AbstractPokerGame implements PokerGame {
     protected final void finishByShowdown() {
         Map<String, HandValue> evaluated = new LinkedHashMap<>();
         Map<String, List<Card>> revealed = new LinkedHashMap<>();
-        HandValue bestValue = null;
-        List<Player> winners = new ArrayList<>();
 
         for (Player player : players) {
             if (!player.isFolded()) {
-                HandValue value = evaluatePlayerHand(player);
-                evaluated.put(player.getId(), value);
+                evaluated.put(player.getId(), evaluatePlayerHand(player));
                 revealed.put(player.getId(), player.getHand());
-
-                if (bestValue == null || value.compareTo(bestValue) > 0) {
-                    bestValue = value;
-                    winners.clear();
-                    winners.add(player);
-                } else if (value.compareTo(bestValue) == 0) {
-                    winners.add(player);
-                }
             }
         }
 
-        int share = pot / winners.size();
-        int remainder = pot % winners.size();
-        Map<String, Integer> payouts = new LinkedHashMap<>();
-        for (int i = 0; i < winners.size(); i++) {
-            int award = share + (i < remainder ? 1 : 0);
-            Player winner = winners.get(i);
-            winner.addWinnings(award);
-            payouts.put(winner.getId(), award);
+        Map<String, Integer> payouts = SidePotCalculator.distribute(players, evaluated);
+        for (Map.Entry<String, Integer> entry : payouts.entrySet()) {
+            requirePlayer(entry.getKey()).addWinnings(entry.getValue());
         }
 
         pot = 0;
         phase = GamePhase.END;
         currentTurnIndex = -1;
         result = new HandResult(HandResult.EndReason.SHOWDOWN, evaluated, revealed, payouts);
+    }
+
+    private void executeBet(String playerId, Integer requestedAmount) {
+        Player player = requireBettingTurn(playerId);
+        if (currentBet > 0) {
+            throw new PokerException(ErrorCode.INVALID_MOVE,
+                    "Zakład już istnieje (" + currentBet + ") — użyj CALL lub RAISE");
+        }
+
+        int phaseStep = betStepForPhase(phase);
+        int minBet = bettingRules.initialRoundMinBet(config.smallBet(), phaseStep);
+        int amount = bettingRules.resolveBetAmount(player, minBet, requestedAmount);
+        player.betChips(amount);
+        pot += amount;
+        currentBet = amount;
+        minRaiseIncrement = bettingRules.nextMinRaiseIncrement(minRaiseIncrement, amount, phaseStep);
+        resetOtherActivePlayersActed(player);
+        player.markActed();
+        advanceAfterBettingAction();
+    }
+
+    private void executeRaise(String playerId, Integer requestedTarget) {
+        Player player = requireBettingTurn(playerId);
+        if (currentBet == 0) {
+            throw new PokerException(ErrorCode.INVALID_MOVE, "Brak aktywnego zakładu — użyj BET");
+        }
+
+        int phaseStep = betStepForPhase(phase);
+        int targetBet = bettingRules.resolveRaiseTarget(
+                player, currentBet, minRaiseIncrement, raisesInRound, requestedTarget);
+        int increment = targetBet - currentBet;
+        int added = targetBet - player.getCurrentRoundBet();
+        player.betChips(added);
+        pot += added;
+        currentBet = targetBet;
+        raisesInRound++;
+        minRaiseIncrement = bettingRules.nextMinRaiseIncrement(minRaiseIncrement, increment, phaseStep);
+        resetOtherActivePlayersActed(player);
+        player.markActed();
+        advanceAfterBettingAction();
     }
 
     private Player requireBettingTurn(String playerId) {
@@ -403,7 +435,7 @@ public abstract class AbstractPokerGame implements PokerGame {
 
     private void resetOtherActivePlayersActed(Player actingPlayer) {
         for (Player other : players) {
-            if (other != actingPlayer && !other.isFolded()) {
+            if (other != actingPlayer && !other.isFolded() && !other.isAllIn()) {
                 other.resetActed();
             }
         }
@@ -419,7 +451,19 @@ public abstract class AbstractPokerGame implements PokerGame {
     }
 
     private boolean needsBettingAction(Player player) {
-        return !player.isFolded() && (!player.isActedInPhase() || player.getCurrentRoundBet() < currentBet);
+        return !player.isFolded()
+                && !player.isAllIn()
+                && (!player.isActedInPhase() || player.getCurrentRoundBet() < currentBet);
+    }
+
+    private int countPlayersAbleToBet() {
+        int count = 0;
+        for (Player player : players) {
+            if (!player.isFolded() && !player.isAllIn()) {
+                count++;
+            }
+        }
+        return count;
     }
 
     private int countActivePlayers() {

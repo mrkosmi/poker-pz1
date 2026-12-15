@@ -1,14 +1,14 @@
-# Zadanie 2 — Sieciowa gra w pokera (5-Card Draw & Texas Hold'em Fixed-Limit)
+# Zadanie 2 — Sieciowa gra w pokera (5-Card Draw & Texas Hold'em | Fixed-Limit & No-Limit)
 
 - **Autor:** Marcel Kosmala *(pon8)*
 - **Środowisko:** Java 25, Maven, JUnit Jupiter, Lombok (`provided`)
-- **Zakres:** pełny zakres podstawowy, oba rozszerzenia (P6 `java.nio`, P7 wiele gier naraz) oraz polimorficzna obsługa dwóch wariantów gry (`FIVE_CARD_DRAW` i `TEXAS_HOLDEM`).
+- **Zakres:** pełny zakres podstawowy, oba rozszerzenia (P6 `java.nio`, P7 wiele gier naraz), polimorficzna obsługa dwóch wariantów (`FIVE_CARD_DRAW`, `TEXAS_HOLDEM`) oraz dwóch struktur limitów (`FIXED_LIMIT`, `NO_LIMIT` z `all-in` i pulami bocznymi).
 
 ---
 
 ## 1. Struktura modułów i dokumentacja kontraktu
 
-- `poker-model` — karty (`Rank`, `Suit`, `Card`), talia (`Deck`), ocena układów (`HandCategory`, `HandValue`, `HandEvaluator` z `evaluate` i `evaluateBestFive`), stan gracza i wynik (`Player`, `HandResult`), konfiguracja i polimorficzny silnik rozdania (`PokerVariant`, `GameConfig`, `GamePhase`, interfejs `PokerGame`, szablon `AbstractPokerGame`, implementacje `FiveCardDrawGame` i `TexasHoldemGame`, fabryka `PokerGameFactory`) oraz wyjątek domenowy (`PokerException`). Brak zależności od sieci/konsoli.
+- `poker-model` — karty (`Rank`, `Suit`, `Card`), talia (`Deck`), ocena układów (`HandCategory`, `HandValue`, `HandEvaluator` z `evaluate` i `evaluateBestFive`), stan gracza i wynik (`Player`, `HandResult`), konfiguracja i polimorficzny silnik rozdania (`PokerVariant`, `BettingLimit`, strategia `BettingRules` -> `FixedLimitRules`/`NoLimitRules`, `SidePotCalculator`, `GameConfig`, `GamePhase`, interfejs `PokerGame`, szablon `AbstractPokerGame`, implementacje `FiveCardDrawGame` i `TexasHoldemGame`, fabryka `PokerGameFactory`) oraz wyjątek domenowy (`PokerException`). Brak zależności od sieci/konsoli.
 - `poker-common` — słownik i parser/enkoder protokołu (`MessageType`, `ProtocolMessage`, `ProtocolCodec`, `ProtocolException`) oraz obsługa ramek i zapisu NIO (`LineFrameDecoder`, `ChannelWriteQueue`).
 - `poker-server` — konfiguracja (`ServerConfig`), interfejs wyjścia (`OutboundSink`), wielostołowa logika gry (`TableEngine` obsługująca równolegle stoły różnych wariantów przez interfejs `PokerGame`), nieblokujący serwer TCP na `Selector`ze (`NioPokerServer`) i punkt wejścia CLI (`PokerServerMain`).
 - `poker-client` — klient TCP `SocketChannel` (`NioPokerClient`), stan sesji (`ClientSession`), formater zdarzeń (`ServerEventFormatter`), wzorzec Command (`ClientCommand`, `ClientContext`, `CommandRegistry`, `PokerCommands`) oraz punkt wejścia CLI (`PokerClientMain`).
@@ -58,10 +58,10 @@ Wykonywalne JAR-y tworzone są przez `maven-assembly-plugin`:
 
 ```bash
 java -jar poker-server/target/poker-server-1.0-SNAPSHOT-jar-with-dependencies.jar \
-  --host 0.0.0.0 --port 8080 --variant FIVE_CARD_DRAW --players 3 --ante 10 --small-bet 10 --chips 1000 --max-draw 5
+  --host 0.0.0.0 --port 8080 --variant FIVE_CARD_DRAW --limit FIXED_LIMIT --players 3 --ante 10 --small-bet 10 --chips 1000 --max-draw 5
 ```
 
-Parametr `--variant` (`FIVE_CARD_DRAW` lub `TEXAS_HOLDEM`, domyślnie `FIVE_CARD_DRAW`) ustala domyślny wariant nowo tworzonych stołów, a `--players` ustala domyślną liczbę graczy (`2..4`, domyślnie `3`). Każdy stół może nadpisać wariant i parametry niezależnie w komendzie `CREATE` — na jednym serwerze mogą działać jednocześnie stoły 5-Card Draw i Texas Hold'em. Liczba graczy nie może ulec zmianie po rozpoczęciu gry.
+Parametry `--variant` (`FIVE_CARD_DRAW` lub `TEXAS_HOLDEM`, domyślnie `FIVE_CARD_DRAW`) oraz `--limit` (`FIXED_LIMIT` lub `NO_LIMIT`, domyślnie `FIXED_LIMIT`) ustalają domyślne reguły nowych stołów, a `--players` domyślną liczbę graczy (`2..4`, domyślnie `3`). Każdy stół może nadpisać wariant, limit i stawki niezależnie w komendzie `CREATE` — na jednym serwerze mogą działać jednocześnie stoły różnych wariantów i limitów.
 
 ### Klient konsolowy
 
@@ -72,13 +72,15 @@ java -jar poker-client/target/poker-client-1.0-SNAPSHOT-jar-with-dependencies.ja
 ```
 
 Podstawowe komendy w terminalu klienta:
-- `create <imie> [gracze] [ante] [smallBet] [chips] [maxDraw]` — tworzy nowy stół (domyślny wariant serwera)
-- `create-draw <imie> [gracze] [ante] [smallBet] [chips] [maxDraw]` — tworzy stół **5-Card Draw**
-- `create-holdem <imie> [gracze] [smallBet] [chips]` — tworzy stół **Texas Hold'em**
+- `create <imie> [gracze] [ante] [smallBet] [chips] [maxDraw]` — tworzy nowy stół (domyślny wariant i limit serwera)
+- `create-draw <imie> [gracze] [ante] [smallBet] [chips] [maxDraw]` — tworzy stół **5-Card Draw Fixed-Limit**
+- `create-holdem <imie> [gracze] [smallBet] [chips]` — tworzy stół **Texas Hold'em Fixed-Limit**
+- `create-nl-draw <imie> [gracze] [ante] [smallBet] [chips] [maxDraw]` — tworzy stół **5-Card Draw No-Limit**
+- `create-nl-holdem <imie> [gracze] [smallBet] [chips]` — tworzy stół **Texas Hold'em No-Limit**
 - `list` — wyświetla otwarte stoły w fazie `LOBBY`
 - `join <gameId> <imie> [chips]` — dołącza do istniejącego pokoju w fazie `LOBBY`
 - `start` — rozpoczyna rozdanie (wyłącznie inicjator pokoju)
-- `check`, `bet`, `call`, `raise`, `fold` — akcje licytacji Fixed-Limit
+- `check`, `bet [kwota]`, `call`, `raise [kwota]`, `fold` — akcje licytacji (`kwota` opcjonalna w No-Limit; w `raise` oznacza docelowy zakład rundy)
 - `draw <indeksy | - >` — wymiana kart o indeksach `0..4` w 5-Card Draw (np. `draw 0,2` albo `draw -`)
 - `status`, `leave`, `quit`, `help`
 - `raw <linia>` — wysyła surową ramkę protokołu (do testowania błędów składni lub podszywania się)
@@ -111,11 +113,11 @@ Wymagane minimum: **75% linii** ocenianej logiki. Aktualny pomiar z `mvn clean v
 
 | Moduł | Pokrycie linii | Pokrycie gałęzi |
 | --- | --- | --- |
-| `poker-model` | 99,5% (619 / 622) | 97,6% (319 / 327) |
-| `poker-common` | 100,0% (277 / 277) | 96,3% (131 / 136) |
-| `poker-server` | 92,1% (504 / 547) | 77,7% (174 / 224) |
-| `poker-client` | 95,3% (322 / 338) | 85,7% (120 / 140) |
-| **Łącznie (4 moduły podstawowe)** | **96,5% (1722 / 1784)** | **90,0% (744 / 827)** |
+| `poker-model` | 97,0% (770 / 794) | 92,9% (406 / 437) |
+| `poker-common` | 100,0% (283 / 283) | 96,4% (135 / 140) |
+| `poker-server` | 92,1% (526 / 571) | 78,5% (190 / 242) |
+| `poker-client` | 95,5% (340 / 356) | 86,5% (128 / 148) |
+| **Łącznie (4 moduły podstawowe)** | **95,8% (1919 / 2004)** | **88,8% (859 / 967)** |
 
 **Wyłączenia z pomiaru (z uzasadnieniem):**
 - `**/*Main.class` (skonfigurowane w `pom.xml`) — punkty wejścia CLI (`PokerServerMain`, `PokerClientMain`) odpowiedzialne wyłącznie za parsowanie flag startowych i obsługę strumieni `System.in`/`System.out`.
@@ -130,8 +132,8 @@ Wymagane minimum: **75% linii** ocenianej logiki. Aktualny pomiar z `mvn clean v
 
 | Kryterium | Realizacja w kodzie | Weryfikacja (testy) |
 | --- | --- | --- |
-| **P1** Model i reguły | `Card`, `Deck`, `HandEvaluator`, `GameConfig`, `PokerGame`, `AbstractPokerGame`, `FiveCardDrawGame`, `TexasHoldemGame`, `PokerGameFactory`, `Player`, `HandResult` | `DeckAndCardTest`, `HandEvaluatorTest`, `PokerGameFlowTest`, `TexasHoldemGameTest` |
-| **P2** Protokół, serwer i klienci TCP | `MessageType`, `ProtocolCodec`, `TableEngine`, `NioPokerServer`, `NioPokerClient`, `CommandRegistry`, `PokerCommands` | `ProtocolCodecTest`, `PokerServerEndToEndIT`, `SequentialGamesIT`, `TexasHoldemIT`, `ClientCommandsTest`, `NioPokerClientTest` |
+| **P1** Model i reguły | `Card`, `Deck`, `HandEvaluator`, `GameConfig`, `BettingRules` (`FixedLimitRules`/`NoLimitRules`), `SidePotCalculator`, `PokerGame`, `AbstractPokerGame`, `FiveCardDrawGame`, `TexasHoldemGame`, `PokerGameFactory`, `Player`, `HandResult` | `DeckAndCardTest`, `HandEvaluatorTest`, `PokerGameFlowTest`, `TexasHoldemGameTest`, `NoLimitGameTest` |
+| **P2** Protokół, serwer i klienci TCP | `MessageType`, `ProtocolCodec`, `TableEngine`, `NioPokerServer`, `NioPokerClient`, `CommandRegistry`, `PokerCommands` | `ProtocolCodecTest`, `PokerServerEndToEndIT`, `SequentialGamesIT`, `TexasHoldemIT`, `NoLimitIT`, `ClientCommandsTest`, `NioPokerClientTest` |
 | **P3** Walidacja, spójność i błędy | `AbstractPokerGame` (walidacja przed zmianą stanu), `TableEngine` (`SessionBinding`, prywatne `HAND`/`STATE`, rozłączenia) | `PokerGameValidationTest`, `TexasHoldemGameTest`, `PermissionsAndPrivacyIT`, `DisconnectAndCleanupIT`, `TableEngineTest` |
 | **P4** Testy i pokrycie | Testy jednostkowe (`*Test`) i integracyjne (`*IT`) z limitem czasu i sprzątaniem w `try-with-resources`, JaCoCo | `mvn clean verify` |
 | **P5** Projekt, dokumentacja, analiza | Moduły Mavena, JAR-y `assembly`, `README.md`, `rules.md`, `protocol.md`, Javadoc | `mvn clean verify`, `mvn javadoc:aggregate`, SonarQube |
@@ -144,11 +146,11 @@ Wymagane minimum: **75% linii** ocenianej logiki. Aktualny pomiar z `mvn clean v
 | --- | --- | --- |
 | **P-T1** Talia i rozdanie | `DeckAndCardTest` | 52 unikatowe karty, `equals`/`hashCode`/`compareTo`, niemutujące `shuffled`, rozdanie dla 2/3/4 graczy bez duplikatów |
 | **P-T2** Ocena rąk | `HandEvaluatorTest` | Wszystkie 10 kategorii, `evaluateBestFive` (5 z 7 dla Hold'em), kickery niezależne od kolejności, as wysoki i niski (`A-2-3-4-5`), brak strita zawijanego, remisy bez wpływu kolorów |
-| **P-T3** Przebieg i rozliczenie | `PokerGameFlowTest`, `TexasHoldemGameTest` | Pełne rozdanie 5-Card Draw i Texas Hold'em (SB/BB, `PRE_FLOP..RIVER`, 5 z 7), limit podbić (`cap`), zakończenie pasem bez `SHOWDOWN`, remis z odd-chip, zachowanie sumy żetonów |
-| **P-T4** Błędy domenowe | `PokerGameValidationTest`, `TexasHoldemGameTest` | Zła faza/tura, odrzucenie `DRAW` w Hold'em, przekroczenie limitu podbić, brak minimalnych żetonów, błędne/zdublowane indeksy wymiany, brak mutacji stanu po błędzie |
-| **P5 / P-T5** Parser i odpowiedzi | `ProtocolCodecTest` | Round-trip wszystkich 26 typów komunikatów (w tym `BOARD`, `VARIANT`), błędy składni, nieznana akcja, błędne ID/`-`, duplikaty i typy parametrów, `CARDS=-`, separatory w `NAME` |
+| **P-T3** Przebieg i rozliczenie | `PokerGameFlowTest`, `TexasHoldemGameTest`, `NoLimitGameTest` | Pełne rozdanie 5-Card Draw i Texas Hold'em (Fixed-Limit & No-Limit: SB/BB, `PRE_FLOP..RIVER`, 5 z 7, all-in, auto-runout, pule boczne), limit podbić / brak limitu, zakończenie pasem bez `SHOWDOWN`, remis z odd-chip, zachowanie sumy żetonów |
+| **P-T4** Błędy domenowe | `PokerGameValidationTest`, `TexasHoldemGameTest`, `NoLimitGameTest` | Zła faza/tura, odrzucenie `DRAW` w Hold'em, walidacja min-bet/min-raise/stack w No-Limit i odrzucenie `AMOUNT` w Fixed-Limit, brak minimalnych żetonów, błędne/zdublowane indeksy wymiany, brak mutacji stanu po błędzie |
+| **P5 / P-T5** Parser i odpowiedzi | `ProtocolCodecTest` | Round-trip wszystkich 26 typów komunikatów (w tym `BOARD`, `VARIANT`, `LIMIT`, `AMOUNT`), błędy składni, nieznana akcja, błędne ID/`-`, duplikaty i typy parametrów, `CARDS=-`, separatory w `NAME` |
 | **P-T6** Uprawnienia i prywatność | `PermissionsAndPrivacyIT` | Odrzucenie podszycia (`IMPERSONATION`), prywatne `HAND` i `STATUS`, brak kart graczy po `FOLD` nawet na `SHOWDOWN` |
-| **P-T7** Integracja przez TCP | `PokerServerEndToEndIT`, `TexasHoldemIT` | Rzeczywisty serwer NIO i klienci TCP dla obu wariantów: `CREATE`, `JOIN`, `START`, licytacja, `DRAW` / `BOARD`, `SHOWDOWN`, `END` |
+| **P-T7** Integracja przez TCP | `PokerServerEndToEndIT`, `TexasHoldemIT`, `NoLimitIT` | Rzeczywisty serwer NIO i klienci TCP dla obu wariantów i limitów: `CREATE`, `JOIN`, `START`, licytacja (`AMOUNT`, `all-in`, pule boczne), `DRAW` / `BOARD`, `SHOWDOWN`, `END` |
 | **P-T8** Kolejne gry | `SequentialGamesIT` | Gra dla 3 osób (domyślny parametr serwera), a następnie gra dla 4 osób (`CREATE PLAYERS=4`) bez restartu i bez przecieku stanu |
 | **P-T9** Rozłączenie i sprzątanie | `DisconnectAndCleanupIT`, `TableEngineTest` | Rozłączenie w `LOBBY` (przekazanie inicjatora) i w trakcie tury (auto-`FOLD`), zamknięcie gniazd, kontynuacja działania serwera |
 | **P-T10** Rozszerzenia P6 i P7 | `NioFramingTest`, `NioAndConcurrentGamesIT`, `TexasHoldemIT`, `NioPokerClientTest` | P6: połówki ramek z rozbitym znakiem UTF-8, sklejone linie, niepełne i `0`-bajtowe zapisy; P7: przeplatany postęp równoległych stołów (w tym mieszanych `FIVE_CARD_DRAW` + `TEXAS_HOLDEM`) i izolacja błędu/rozłączenia |

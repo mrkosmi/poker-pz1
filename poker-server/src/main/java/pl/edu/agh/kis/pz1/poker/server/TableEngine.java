@@ -6,6 +6,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -17,6 +18,7 @@ import pl.edu.agh.kis.pz1.poker.common.protocol.ProtocolMessage;
 import pl.edu.agh.kis.pz1.poker.model.card.Card;
 import pl.edu.agh.kis.pz1.poker.model.card.Deck;
 import pl.edu.agh.kis.pz1.poker.model.exception.PokerException;
+import pl.edu.agh.kis.pz1.poker.model.game.BettingLimit;
 import pl.edu.agh.kis.pz1.poker.model.game.GameConfig;
 import pl.edu.agh.kis.pz1.poker.model.game.GamePhase;
 import pl.edu.agh.kis.pz1.poker.model.game.HandResult;
@@ -148,8 +150,12 @@ public final class TableEngine {
         PokerVariant variant = variantParam != null
                 ? PokerVariant.fromToken(variantParam)
                 : config.defaultVariant();
+        String limitParam = msg.getParam("LIMIT");
+        BettingLimit limit = limitParam != null
+                ? BettingLimit.fromToken(limitParam)
+                : config.defaultLimit();
         int declaredChips = msg.getOptionalIntParam("CHIPS").orElse(config.defaultChips());
-        GameConfig gameConfig = buildGameConfig(msg, variant, declaredChips);
+        GameConfig gameConfig = buildGameConfig(msg, variant, limit, declaredChips);
 
         PokerGame game = PokerGameFactory.create(gameConfig, deckSupplier.get());
         String playerId = "p1";
@@ -269,7 +275,14 @@ public final class TableEngine {
                 sendHand(targetConn, room.gameId, player.getId(), player.getHand());
             }
         }
-        broadcastTurn(room);
+        if (!room.game.getCommunityCards().isEmpty()) {
+            broadcastBoard(room);
+        }
+        if (room.game.getPhase() == GamePhase.END) {
+            broadcastGameEnd(room);
+        } else {
+            broadcastTurn(room);
+        }
         broadcastOpenLobbiesIfChanged();
     }
 
@@ -281,23 +294,36 @@ public final class TableEngine {
 
         String playerId = msg.playerId();
         int boardBefore = room.game.getCommunityCards().size();
+        OptionalInt amount = msg.getOptionalIntParam("AMOUNT");
         switch (msg.type()) {
             case CHECK -> room.game.check(playerId);
-            case BET -> room.game.bet(playerId);
+            case BET -> {
+                if (amount.isPresent()) {
+                    room.game.bet(playerId, amount.getAsInt());
+                } else {
+                    room.game.bet(playerId);
+                }
+            }
             case CALL -> room.game.call(playerId);
-            case RAISE -> room.game.raise(playerId);
+            case RAISE -> {
+                if (amount.isPresent()) {
+                    room.game.raise(playerId, amount.getAsInt());
+                } else {
+                    room.game.raise(playerId);
+                }
+            }
             case FOLD -> room.game.fold(playerId);
             default -> throw new IllegalStateException("Nieobsługiwana akcja licytacji: " + msg.type());
         }
 
         sendOk(connId, room.gameId, playerId, msg.type());
         broadcastMove(room, playerId, msg.type().name());
+        if (room.game.getCommunityCards().size() > boardBefore) {
+            broadcastBoard(room);
+        }
         if (room.game.getPhase() == GamePhase.END) {
             broadcastGameEnd(room);
         } else {
-            if (room.game.getCommunityCards().size() > boardBefore) {
-                broadcastBoard(room);
-            }
             broadcastTurn(room);
         }
     }
@@ -318,7 +344,11 @@ public final class TableEngine {
                 "PLAYER", playerId,
                 "COUNT", String.valueOf(count)
         )));
-        broadcastTurn(room);
+        if (room.game.getPhase() == GamePhase.END) {
+            broadcastGameEnd(room);
+        } else {
+            broadcastTurn(room);
+        }
     }
 
     private void handleStatus(int connId, ProtocolMessage msg) {
@@ -337,7 +367,8 @@ public final class TableEngine {
                 ? ProtocolCodec.ABSENT_TOKEN
                 : formatCards(game.getCommunityCards());
         String playersSummary = game.getPlayers().stream()
-                .map(p -> p.getId() + ":" + p.getName() + ":" + p.getChips() + ":" + (p.isFolded() ? "FOLDED" : "ACTIVE"))
+                .map(p -> p.getId() + ":" + p.getName() + ":" + p.getChips() + ":"
+                        + (p.isFolded() ? "FOLDED" : (p.isAllIn() ? "ALL_IN" : "ACTIVE")))
                 .collect(Collectors.joining(","));
 
         sink.send(connId, new ProtocolMessage(room.gameId, msg.playerId(), MessageType.STATE, orderedMap(
@@ -450,12 +481,12 @@ public final class TableEngine {
         }
 
         broadcastMove(room, playerId, MessageType.LEAVE.name());
+        if (room.game.getCommunityCards().size() > boardBefore) {
+            broadcastBoard(room);
+        }
         if (room.game.getPhase() == GamePhase.END) {
             broadcastGameEnd(room);
         } else {
-            if (room.game.getCommunityCards().size() > boardBefore) {
-                broadcastBoard(room);
-            }
             broadcastTurn(room);
         }
         cleanupIfEmpty(room);
@@ -502,6 +533,7 @@ public final class TableEngine {
 
         broadcast(room, new ProtocolMessage(room.gameId, null, MessageType.LOBBY, orderedMap(
                 "VARIANT", game.getVariant().name(),
+                "LIMIT", game.getBettingLimit().name(),
                 "PLAYERS", game.getPlayers().size() + "/" + cfg.expectedPlayers(),
                 "INITIATOR", game.getInitiatorId(),
                 "ANTE", String.valueOf(cfg.ante()),
@@ -513,7 +545,8 @@ public final class TableEngine {
         )));
     }
 
-    private GameConfig buildGameConfig(ProtocolMessage msg, PokerVariant variant, int declaredChips) {
+    private GameConfig buildGameConfig(
+            ProtocolMessage msg, PokerVariant variant, BettingLimit limit, int declaredChips) {
         int players = msg.getOptionalIntParam("PLAYERS").orElse(config.defaultPlayers());
         int smallBet = msg.getOptionalIntParam("SMALL_BET").orElse(config.defaultSmallBet());
         int defaultAnte = variant == config.defaultVariant()
@@ -528,17 +561,18 @@ public final class TableEngine {
         int configStartingChips = msg.params().containsKey("CHIPS")
                 ? Math.max(config.defaultChips(), declaredChips)
                 : config.defaultChips();
-        GameConfig gameConfig = new GameConfig(variant, players, ante, smallBet, configStartingChips, maxDraw);
+        GameConfig gameConfig = new GameConfig(variant, limit, players, ante, smallBet, configStartingChips, maxDraw);
         if (msg.params().containsKey("CHIPS") && declaredChips >= gameConfig.minRequiredChips()) {
-            gameConfig = new GameConfig(variant, players, ante, smallBet, declaredChips, maxDraw);
+            gameConfig = new GameConfig(variant, limit, players, ante, smallBet, declaredChips, maxDraw);
         }
         return gameConfig;
     }
 
     private void broadcastBoard(GameRoom room) {
         PokerGame game = room.game;
+        String phaseName = game.getPhase() == GamePhase.END ? GamePhase.RIVER.name() : game.getPhase().name();
         broadcast(room, new ProtocolMessage(room.gameId, null, MessageType.BOARD, orderedMap(
-                "PHASE", game.getPhase().name(),
+                "PHASE", phaseName,
                 "CARDS", formatCards(game.getCommunityCards())
         )));
     }

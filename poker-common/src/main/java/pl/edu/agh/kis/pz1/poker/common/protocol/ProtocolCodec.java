@@ -23,10 +23,13 @@ public final class ProtocolCodec {
 
     private static final Pattern VALID_ID_PATTERN = Pattern.compile("[A-Za-z0-9][A-Za-z0-9_-]{0,31}");
     private static final Set<String> VALID_VARIANTS = Set.of("FIVE_CARD_DRAW", "TEXAS_HOLDEM");
+    private static final Set<String> VALID_LIMITS = Set.of("FIXED_LIMIT", "NO_LIMIT");
 
     private static final Map<MessageType, Set<String>> INTEGER_PARAMS = Map.ofEntries(
             Map.entry(MessageType.CREATE, Set.of("PLAYERS", "ANTE", "SMALL_BET", "CHIPS", "MAX_DRAW")),
             Map.entry(MessageType.JOIN, Set.of("CHIPS")),
+            Map.entry(MessageType.BET, Set.of("AMOUNT")),
+            Map.entry(MessageType.RAISE, Set.of("AMOUNT")),
             Map.entry(MessageType.WELCOME, Set.of("CHIPS")),
             Map.entry(MessageType.LOBBY, Set.of("ANTE", "SMALL_BET", "BIG_BET", "MIN_CHIPS", "MAX_DRAW")),
             Map.entry(MessageType.TURN, Set.of("POT", "CURRENT_BET", "CALL", "STEP", "RAISES_LEFT")),
@@ -205,6 +208,11 @@ public final class ProtocolCodec {
         if (variant != null && !VALID_VARIANTS.contains(variant)) {
             throw new ProtocolException(ErrorCode.INVALID_PARAM_VALUE,
                     "Nieznany wariant pokera: " + variant);
+        }
+        String limit = message.getParam("LIMIT");
+        if (limit != null && !VALID_LIMITS.contains(limit)) {
+            throw new ProtocolException(ErrorCode.INVALID_PARAM_VALUE,
+                    "Nieznana struktura limitów: " + limit);
         }
     }
 

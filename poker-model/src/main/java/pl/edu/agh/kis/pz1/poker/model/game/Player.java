@@ -24,6 +24,8 @@ public final class Player {
     @Getter
     private int currentRoundBet;
     @Getter
+    private int totalCommitted;
+    @Getter
     private boolean actedInPhase;
 
     Player(String id, String name, int startingChips) {
@@ -39,6 +41,15 @@ public final class Player {
      */
     public List<Card> getHand() {
         return List.copyOf(hand);
+    }
+
+    /**
+     * Informuje, czy niepasujący gracz postawił już wszystkie swoje żetony ({@code all-in}).
+     *
+     * @return {@code true}, gdy gracz nie spasował i ma {@code 0} żetonów
+     */
+    public boolean isAllIn() {
+        return !folded && chips == 0;
     }
 
     void setInitialHand(List<Card> cards) {
@@ -57,11 +68,13 @@ public final class Player {
 
     void payAnte(int amount) {
         chips -= amount;
+        totalCommitted += amount;
     }
 
     void betChips(int amount) {
         chips -= amount;
         currentRoundBet += amount;
+        totalCommitted += amount;
     }
 
     void addWinnings(int amount) {

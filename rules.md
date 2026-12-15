@@ -1,16 +1,17 @@
-# Reguły gry — 5-Card Draw oraz Texas Hold'em (Fixed-Limit)
+# Reguły gry — 5-Card Draw oraz Texas Hold'em (Fixed-Limit & No-Limit)
 
-Dokument określa jednoznaczny kontrakt reguł realizowanych przez silnik `poker-model` (polimorficzne warianty za wspólnym interfejsem `PokerGame`) oraz serwer `poker-server`.
+Dokument określa jednoznaczny kontrakt reguł realizowanych przez silnik `poker-model` (polimorficzne warianty za wspólnym interfejsem `PokerGame` oraz ortogonalna strategia licytacji `BettingRules`) oraz serwer `poker-server`.
 
 ## 1. Źródła zasad i uzgodnione założenia
 
-Implementacja obsługuje dwa klasyczne warianty pokera w strukturze **Fixed-Limit**:
-- **5-Card Draw Fixed-Limit** (`FIVE_CARD_DRAW`): https://pl.wikipedia.org/wiki/Poker_pi%C4%99ciokartowy_dobierany
-- **Texas Hold'em Fixed-Limit** (`TEXAS_HOLDEM`): https://pl.wikipedia.org/wiki/Texas_Hold%E2%80%99em
-- Zasady licytacji *Fixed-Limit*: https://pokerqz.com/pl/tools/glossary/fixed-limit
+Implementacja obsługuje dwa klasyczne warianty pokera w obu strukturach limitów (**Fixed-Limit** i **No-Limit**):
+- **5-Card Draw** (`FIVE_CARD_DRAW`): https://pl.wikipedia.org/wiki/Poker_pi%C4%99ciokartowy_dobierany
+- **Texas Hold'em** (`TEXAS_HOLDEM`): https://pl.wikipedia.org/wiki/Texas_Hold%E2%80%99em
+- Zasady licytacji *Fixed-Limit* i *No-Limit*: https://pokerqz.com/pl/tools/glossary/fixed-limit
 
-**Uzgodnione z prowadzącym założenie upraszczające:**
-Zastosowano wariant *Fixed-Limit* z wymogiem minimalnej liczby żetonów zadeklarowanych przez gracza równej maksymalnemu możliwemu kosztowi całego rozdania (`minRequiredChips`). Gwarantuje to, że każdy gracz ma pokrycie na pełny przebieg wszystkich rund licytacji, dzięki czemu w grze nie występują *all-in* ani pule boczne.
+**Dwie struktury licytacji (`BettingLimit`):**
+- **`FIXED_LIMIT` (domyślna):** stałe kroki zakładów (`smallBet`/`bigBet`), maks. 3 podbicia w rundzie oraz wymóg minimalnej liczby żetonów na wejściu (`minRequiredChips`) pokrywający maksymalny koszt całego rozdania (brak all-in i pul bocznych).
+- **`NO_LIMIT`:** dowolne kwoty zakładów i podbić aż po cały stack (`all-in`), brak limitu podbić w rundzie, skrócone wejścia `all-in`, automatyczny runout pozostałych kart przy `<= 1` graczu z żetonami oraz wielostronne pule boczne (*side pots*).
 
 ## 2. Talia i karty
 
@@ -108,3 +109,16 @@ Rozpoznawane jest 10 standardowych kategorii układów (od najsłabszego do najs
     ```
     *(np. dla `smallBet = 10, ante = 0` minimum wynosi `240` żetonów).*
 - **Showdown:** każdy niepasujący gracz oceniany jest według **najlepszej 5-kartowej kombinacji spośród 7 dostępnych kart** (2 własne + 5 wspólnych) metodą `HandEvaluator.evaluateBestFive(...)`. Pozostałe zasady (kategorie, rola asa, podział puli z odd-chip, niezmiennik żetonów, wygrana przez pas bez `SHOWDOWN`) są identyczne jak w 5-Card Draw.
+
+## 10. Struktura No-Limit (`BettingLimit.NO_LIMIT`), All-In i pule boczne
+
+Tryb `NO_LIMIT` jest niezależny od wariantu — działa zarówno dla **Texas Hold'em**, jak i **5-Card Draw** (wzorzec Strategy: `BettingRules` -> `FixedLimitRules` / `NoLimitRules`):
+
+- **Minimalne żetony na wejściu:** `minRequiredChips = ante + smallBet` (wystarczy na pokrycie przymusowych ante/blindów; gracze mogą wchodzić z różnymi stackami).
+- **Minimalny zakład i podbicie:**
+  - `BET AMOUNT=X`: wymaga `X >= smallBet` (chyba że gracz wchodzi `all-in` za całość pozostałych żetonów). Brak parametru `AMOUNT` wykonuje minimalny zakład (`min(smallBet, chips)`).
+  - `RAISE AMOUNT=X` (**„podbij DO X”**): wymaga `X >= currentBet + minRaiseIncrement` (chyba że gracz wchodzi `all-in` za całość `currentRoundBet + chips`). Po każdym podbiciu minimalny krok kolejnego podbicia wynosi `max(minRaiseIncrement, X - currentBet)`.
+  - Liczba podbić w rundzie jest nieograniczona (`RAISES_LEFT = -1`).
+- **Skrócone `CALL` (all-in):** gdy gracz ma mniej żetonów niż `currentBet - currentRoundBet`, `CALL` dokłada całość pozostałych żetonów i ustawia stan `ALL_IN` (`chips == 0`, `!folded`).
+- **Auto-runout:** jeżeli po zamknięciu rundy licytacji żetony (`> 0`) posiada `<= 1` niepasujący gracz, kolejne rundy licytacji są pomijane automatycznie (w Texas Hold'em wykładane są pozostałe karty wspólne `FLOP -> TURN -> RIVER -> SHOWDOWN`; w 5-Card Draw gracze nadal wykonują bezpłatną wymianę `DRAW`, a pomijane jest `BET2`).
+- **Pule boczne (`SidePotCalculator`):** podczas `SHOWDOWN` łączna pula dzielona jest na pulę główną i pule boczne na podstawie całkowitego wkładu każdego gracza (`totalCommitted`). Każda pula rozstrzygana jest wyłącznie wśród niepasujących graczy, którzy włożyli co najmniej jej poziom; niesprawdzona nadwyżka wraca automatycznie do jej właściciela, a niezmiennik sumy żetonów (`sum(initialChips) == sum(finalChips)`) jest zawsze zachowany.

@@ -37,14 +37,16 @@ class ProtocolCodecTest {
         List<String> validLines = List.of(
                 // Klient -> Serwer (wszystkie 13 typów)
                 "- - CREATE NAME=Łukasz PLAYERS=3 ANTE=10 SMALL_BET=20 CHIPS=500 MAX_DRAW=5",
-                "- - CREATE NAME=Ala VARIANT=TEXAS_HOLDEM PLAYERS=2 SMALL_BET=10 CHIPS=400",
+                "- - CREATE NAME=Ala VARIANT=TEXAS_HOLDEM LIMIT=NO_LIMIT PLAYERS=2 SMALL_BET=10 CHIPS=400",
                 "- - LIST",
                 "g1 - JOIN NAME=Żaneta CHIPS=300",
                 "g1 p1 START",
                 "g1 p1 CHECK",
                 "g1 p1 BET",
+                "g1 p1 BET AMOUNT=50",
                 "g1 p2 CALL",
                 "g1 p2 RAISE",
+                "g1 p2 RAISE AMOUNT=120",
                 "g1 p3 FOLD",
                 "g1 p1 DRAW CARDS=0,2,4",
                 "g1 p2 DRAW CARDS=-",
@@ -59,7 +61,7 @@ class ProtocolCodecTest {
                 "g1 p1 OK ACTION=START",
                 "- - ERR CODE=SYNTAX_ERROR",
                 "g1 p2 ERR CODE=OUT_OF_TURN",
-                "g1 - LOBBY VARIANT=FIVE_CARD_DRAW PLAYERS=2/3 INITIATOR=p1 ANTE=10 SMALL_BET=10 BIG_BET=20 MIN_CHIPS=130 MAX_DRAW=5 MEMBERS=p1:Ala:500,p2:Jan:500",
+                "g1 - LOBBY VARIANT=FIVE_CARD_DRAW LIMIT=FIXED_LIMIT PLAYERS=2/3 INITIATOR=p1 ANTE=10 SMALL_BET=10 BIG_BET=20 MIN_CHIPS=130 MAX_DRAW=5 MEMBERS=p1:Ala:500,p2:Jan:500",
                 "- - GAMES LOBBIES=-",
                 "- - GAMES LOBBIES=g1:Ala:1/3:10:10:130:5,g2:Jan:2/4:20:20:260:3",
                 "g1 p2 HAND CARDS=AS,TD,7H,7C,2S",
@@ -165,6 +167,12 @@ class ProtocolCodecTest {
                 assertProtocolError(() -> ProtocolCodec.parse("g1 p1 DRAW CARDS=,1")));
         assertEquals(ErrorCode.INVALID_PARAM_VALUE,
                 assertProtocolError(() -> ProtocolCodec.parse("- - CREATE NAME=Ala VARIANT=OMAHA")));
+        assertEquals(ErrorCode.INVALID_PARAM_VALUE,
+                assertProtocolError(() -> ProtocolCodec.parse("- - CREATE NAME=Ala LIMIT=POT_LIMIT")));
+        assertEquals(ErrorCode.INVALID_PARAM_VALUE,
+                assertProtocolError(() -> ProtocolCodec.parse("g1 p1 BET AMOUNT=duzo")));
+        assertEquals(ErrorCode.INVALID_PARAM_VALUE,
+                assertProtocolError(() -> ProtocolCodec.parse("g1 p1 RAISE AMOUNT=abc")));
     }
 
     @Test

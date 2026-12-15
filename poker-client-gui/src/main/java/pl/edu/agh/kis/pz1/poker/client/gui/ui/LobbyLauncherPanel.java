@@ -42,6 +42,7 @@ import pl.edu.agh.kis.pz1.poker.client.gui.model.LobbySummary;
 import pl.edu.agh.kis.pz1.poker.client.gui.model.PokerLabels;
 import pl.edu.agh.kis.pz1.poker.client.gui.theme.PokerTheme;
 import pl.edu.agh.kis.pz1.poker.model.card.Suit;
+import pl.edu.agh.kis.pz1.poker.model.game.BettingLimit;
 import pl.edu.agh.kis.pz1.poker.model.game.PokerVariant;
 
 /**
@@ -64,14 +65,23 @@ public final class LobbyLauncherPanel extends JPanel {
          * Żądanie utworzenia nowego stołu.
          *
          * @param variant wybrany wariant pokera
+         * @param limit wybrana struktura limitów licytacji
          * @param name imię gracza
          * @param players liczba graczy ({@code 2..4})
          * @param ante wartość ante
-         * @param smallBet mały zakład
+         * @param smallBet mały zakład / Big Blind
          * @param chips początkowe żetony
          * @param maxDraw limit wymienianych kart ({@code 1..5} dla 5-Card Draw, {@code 0} dla Hold'em)
          */
-        void onCreateTable(PokerVariant variant, String name, int players, int ante, int smallBet, int chips, int maxDraw);
+        void onCreateTable(
+                PokerVariant variant,
+                BettingLimit limit,
+                String name,
+                int players,
+                int ante,
+                int smallBet,
+                int chips,
+                int maxDraw);
 
         /**
          * Żądanie dołączenia do istniejącego stołu.
@@ -91,6 +101,7 @@ public final class LobbyLauncherPanel extends JPanel {
     private final JLabel connectionStatusLabel;
 
     private final JComboBox<PokerVariant> variantCombo;
+    private final JComboBox<BettingLimit> limitCombo;
     private final JTextField createNameField;
     private final JComboBox<Integer> playersCombo;
     private final JTextField anteField;
@@ -140,7 +151,7 @@ public final class LobbyLauncherPanel extends JPanel {
         title.setFont(PokerTheme.uiFont(Font.BOLD, 24f));
         title.setForeground(PokerTheme.GOLD_LIGHT);
 
-        JLabel subtitle = new JLabel("Sieciowy poker Fixed-Limit (Java NIO)  •  Wybierz otwarty stół lub otwórz nowy");
+        JLabel subtitle = new JLabel("Sieciowy poker Fixed-Limit & No-Limit (Java NIO)  •  Wybierz otwarty stół lub otwórz nowy");
         subtitle.setFont(PokerTheme.uiFont(Font.PLAIN, 13f));
         subtitle.setForeground(PokerTheme.TEXT_SECONDARY);
 
@@ -187,6 +198,21 @@ public final class LobbyLauncherPanel extends JPanel {
             return lbl;
         });
 
+        limitCombo = new JComboBox<>(BettingLimit.values());
+        limitCombo.setSelectedItem(BettingLimit.FIXED_LIMIT);
+        limitCombo.setFont(PokerTheme.uiFont(Font.BOLD, 13f));
+        limitCombo.setBackground(PokerTheme.BG_INPUT);
+        limitCombo.setForeground(PokerTheme.TEXT_PRIMARY);
+        limitCombo.setRenderer((list, value, index, isSelected, cellHasFocus) -> {
+            JLabel lbl = new JLabel(PokerLabels.bettingLimit(value));
+            lbl.setOpaque(true);
+            lbl.setBorder(new EmptyBorder(4, 8, 4, 8));
+            lbl.setFont(PokerTheme.uiFont(Font.BOLD, 13f));
+            lbl.setBackground(isSelected ? PokerTheme.BG_CARD_PANEL : PokerTheme.BG_INPUT);
+            lbl.setForeground(PokerTheme.TEXT_PRIMARY);
+            return lbl;
+        });
+
         createNameField = styledField("Gracz1", 14);
         playersCombo = styledCombo(new Integer[]{2, 3, 4}, 3);
         anteField = styledField("10", 8);
@@ -198,18 +224,20 @@ public final class LobbyLauncherPanel extends JPanel {
         stakesPreviewLabel.setForeground(PokerTheme.GOLD);
 
         variantCombo.addActionListener(e -> onVariantChanged());
+        limitCombo.addActionListener(e -> updateStakesPreview());
 
         addFormRow(createForm, 0, "Wariant gry", variantCombo);
-        addFormRow(createForm, 1, "Twoje imię", createNameField);
-        addFormRow(createForm, 2, "Liczba graczy", playersCombo);
-        addFormRow(createForm, 3, "Ante", anteField);
-        addFormRow(createForm, 4, "Small Bet", smallBetField);
-        addFormRow(createForm, 5, "Żetony startowe", createChipsField);
-        addFormRow(createForm, 6, "Limit wymiany", maxDrawCombo);
+        addFormRow(createForm, 1, "Struktura zakładów", limitCombo);
+        addFormRow(createForm, 2, "Twoje imię", createNameField);
+        addFormRow(createForm, 3, "Liczba graczy", playersCombo);
+        addFormRow(createForm, 4, "Ante", anteField);
+        addFormRow(createForm, 5, "Small Bet / BB", smallBetField);
+        addFormRow(createForm, 6, "Żetony startowe", createChipsField);
+        addFormRow(createForm, 7, "Limit wymiany", maxDrawCombo);
 
         GridBagConstraints prevGbc = new GridBagConstraints();
         prevGbc.gridx = 0;
-        prevGbc.gridy = 7;
+        prevGbc.gridy = 8;
         prevGbc.gridwidth = 2;
         prevGbc.anchor = GridBagConstraints.NORTHWEST;
         prevGbc.weighty = 1.0;
@@ -462,6 +490,7 @@ public final class LobbyLauncherPanel extends JPanel {
     private void submitCreate() {
         clearFeedback();
         PokerVariant variant = (PokerVariant) variantCombo.getSelectedItem();
+        BettingLimit limit = (BettingLimit) limitCombo.getSelectedItem();
         boolean holdem = variant == PokerVariant.TEXAS_HOLDEM;
         String name = validateName(createNameField.getText());
         Integer ante = holdem
@@ -474,7 +503,7 @@ public final class LobbyLauncherPanel extends JPanel {
         }
         int players = (Integer) playersCombo.getSelectedItem();
         int maxDraw = holdem ? 0 : (Integer) maxDrawCombo.getSelectedItem();
-        listener.onCreateTable(variant, name, players, ante, smallBet, chips, maxDraw);
+        listener.onCreateTable(variant, limit, name, players, ante, smallBet, chips, maxDraw);
     }
 
     private void submitJoin() {
@@ -543,8 +572,17 @@ public final class LobbyLauncherPanel extends JPanel {
     private void updateStakesPreview() {
         try {
             PokerVariant variant = (PokerVariant) variantCombo.getSelectedItem();
+            BettingLimit limit = (BettingLimit) limitCombo.getSelectedItem();
             int ante = Integer.parseInt(anteField.getText().trim());
             int small = Integer.parseInt(smallBetField.getText().trim());
+            if (limit == BettingLimit.NO_LIMIT && small > 0 && (variant == PokerVariant.TEXAS_HOLDEM ? ante >= 0 : ante > 0)) {
+                int minChips = ante + small;
+                String prefix = variant == PokerVariant.TEXAS_HOLDEM
+                        ? "SB/BB: " + Math.max(1, small / 2) + "/" + small
+                        : "Min bet: " + small;
+                stakesPreviewLabel.setText(prefix + "  •  No-Limit  •  Min: " + minChips);
+                return;
+            }
             if (variant == PokerVariant.TEXAS_HOLDEM && ante >= 0 && small > 0) {
                 int sb = Math.max(1, small / 2);
                 int big = small * 2;

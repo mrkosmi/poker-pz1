@@ -27,28 +27,49 @@ public final class PokerCommands {
         registry.register(new CreateCommand(
                 "create",
                 "create <imie> [gracze] [ante] [smallBet] [chips] [maxDraw]",
-                "utwórz nowy stół (domyślny wariant serwera) i dołącz jako inicjator",
+                "utwórz nowy stół (domyślny wariant i limit serwera) i dołącz jako inicjator",
+                null,
                 null,
                 DRAW_OPTIONAL_KEYS));
         registry.register(new CreateCommand(
                 "create-draw",
                 "create-draw <imie> [gracze] [ante] [smallBet] [chips] [maxDraw]",
-                "utwórz stół 5-Card Draw i dołącz jako inicjator",
+                "utwórz stół 5-Card Draw Fixed-Limit i dołącz jako inicjator",
                 "FIVE_CARD_DRAW",
+                "FIXED_LIMIT",
                 DRAW_OPTIONAL_KEYS));
         registry.register(new CreateCommand(
                 "create-holdem",
                 "create-holdem <imie> [gracze] [smallBet] [chips]",
-                "utwórz stół Texas Hold'em i dołącz jako inicjator",
+                "utwórz stół Texas Hold'em Fixed-Limit i dołącz jako inicjator",
                 "TEXAS_HOLDEM",
+                "FIXED_LIMIT",
+                HOLDEM_OPTIONAL_KEYS));
+        registry.register(new CreateCommand(
+                "create-nl-draw",
+                "create-nl-draw <imie> [gracze] [ante] [smallBet] [chips] [maxDraw]",
+                "utwórz stół 5-Card Draw No-Limit i dołącz jako inicjator",
+                "FIVE_CARD_DRAW",
+                "NO_LIMIT",
+                DRAW_OPTIONAL_KEYS));
+        registry.register(new CreateCommand(
+                "create-nl-holdem",
+                "create-nl-holdem <imie> [gracze] [smallBet] [chips]",
+                "utwórz stół Texas Hold'em No-Limit i dołącz jako inicjator",
+                "TEXAS_HOLDEM",
+                "NO_LIMIT",
                 HOLDEM_OPTIONAL_KEYS));
         registry.register(new ListCommand());
         registry.register(new JoinCommand());
         registry.register(new SimpleActionCommand("start", "rozpocznij rozdanie (inicjator)", MessageType.START));
         registry.register(new SimpleActionCommand("check", "czekaj w licytacji", MessageType.CHECK));
-        registry.register(new SimpleActionCommand("bet", "otwórz zakład (stały krok rundy)", MessageType.BET));
+        registry.register(new OptionalAmountActionCommand(
+                "bet", "bet [kwota]", "otwórz zakład (Fixed-Limit: bez kwoty; No-Limit: opcjonalna kwota)",
+                MessageType.BET));
         registry.register(new SimpleActionCommand("call", "wyrównaj aktualny zakład", MessageType.CALL));
-        registry.register(new SimpleActionCommand("raise", "podbij zakład o stały krok rundy", MessageType.RAISE));
+        registry.register(new OptionalAmountActionCommand(
+                "raise", "raise [kwota]", "podbij zakład (Fixed-Limit: bez kwoty; No-Limit: docelowy zakład)",
+                MessageType.RAISE));
         registry.register(new SimpleActionCommand("fold", "spasuj bieżące rozdanie", MessageType.FOLD));
         registry.register(new DrawCommand());
         registry.register(new SimpleActionCommand("status", "pokaż stan stołu i własną rękę", MessageType.STATUS));
@@ -86,11 +107,38 @@ public final class PokerCommands {
         }
     }
 
+    /**
+     * Komenda akcji licytacji z opcjonalną kwotą {@code AMOUNT} dla trybu No-Limit ({@code bet}, {@code raise}).
+     */
+    private record OptionalAmountActionCommand(
+            String name,
+            String usage,
+            String description,
+            MessageType type) implements ClientCommand {
+
+        @Override
+        public void execute(String rawArgs, ClientContext context) throws IOException {
+            ClientSession session = context.session();
+            session.requireJoined();
+            if (rawArgs.isEmpty()) {
+                context.send(ProtocolMessage.of(session.getGameId(), session.getPlayerId(), type));
+                return;
+            }
+            String[] tokens = rawArgs.split("\\s+");
+            if (tokens.length > 1) {
+                throw new IllegalArgumentException("Użycie: " + usage);
+            }
+            context.send(new ProtocolMessage(
+                    session.getGameId(), session.getPlayerId(), type, Map.of("AMOUNT", tokens[0])));
+        }
+    }
+
     private record CreateCommand(
             String name,
             String usage,
             String description,
             String fixedVariant,
+            String fixedLimit,
             String[] optionalKeys) implements ClientCommand {
 
         @Override
@@ -106,6 +154,9 @@ public final class PokerCommands {
             params.put("NAME", tokens[0]);
             if (fixedVariant != null) {
                 params.put("VARIANT", fixedVariant);
+            }
+            if (fixedLimit != null) {
+                params.put("LIMIT", fixedLimit);
             }
             for (int i = 1; i < tokens.length; i++) {
                 params.put(optionalKeys[i - 1], tokens[i]);

@@ -28,6 +28,7 @@ import pl.edu.agh.kis.pz1.poker.client.gui.model.PokerLabels;
 import pl.edu.agh.kis.pz1.poker.client.gui.theme.PokerTheme;
 import pl.edu.agh.kis.pz1.poker.model.card.Card;
 import pl.edu.agh.kis.pz1.poker.model.eval.HandValue;
+import pl.edu.agh.kis.pz1.poker.model.game.BettingLimit;
 import pl.edu.agh.kis.pz1.poker.model.game.GamePhase;
 import pl.edu.agh.kis.pz1.poker.model.game.PokerVariant;
 
@@ -317,9 +318,12 @@ public final class PokerTableCanvas extends JPanel {
         // Pasek szczegółów rundy (Zakład, Krok, Podbicia)
         double detailsY = hasBoard ? cy + 98 : cy + 62;
         if (GuiGameState.isBettingPhase(phase)) {
+            String raisesInfo = state.getRaisesLeft() < 0
+                    ? "No-Limit (bez limitu)"
+                    : "Podbicia: " + state.getRaisesLeft() + "/3";
             String details = "Zakład: " + state.getCurrentBet()
-                    + "   •   Krok: " + state.getBetStep()
-                    + "   •   Podbicia: " + state.getRaisesLeft() + "/3";
+                    + "   •   Min. krok: " + state.getBetStep()
+                    + "   •   " + raisesInfo;
             g2.setFont(PokerTheme.uiFont(Font.PLAIN, 12f));
             FontMetrics dfm = g2.getFontMetrics();
             g2.setColor(new Color(220, 236, 228, 200));
@@ -347,18 +351,21 @@ public final class PokerTableCanvas extends JPanel {
         g2.setColor(PokerTheme.GOLD_LIGHT);
         String title = "STÓŁ " + (state.getGameId() != null ? state.getGameId().toUpperCase() : "-")
                 + "  •  " + PokerLabels.variant(state.getVariant()).toUpperCase()
-                + "  •  " + state.getPlayers().size() + "/" + state.getExpectedPlayers();
+                + " (" + PokerLabels.bettingLimit(state.getBettingLimit()).toUpperCase() + ")";
         FontMetrics tfm = g2.getFontMetrics();
         g2.drawString(title, (float) (cx - tfm.stringWidth(title) * 0.5), (float) (cy - 26));
 
         g2.setFont(PokerTheme.monoFont(Font.PLAIN, 12f));
         g2.setColor(PokerTheme.TEXT_SECONDARY);
+        String betPart = state.getBettingLimit() == BettingLimit.NO_LIMIT
+                ? "Min bet: " + state.getSmallBet()
+                : "Bet: " + state.getSmallBet() + "/" + state.getBigBet();
         String stakes = state.getVariant() == PokerVariant.TEXAS_HOLDEM
                 ? "Blinds: " + Math.max(1, state.getSmallBet() / 2) + "/" + state.getSmallBet()
-                        + "  |  Bet: " + state.getSmallBet() + "/" + state.getBigBet()
+                        + "  |  " + betPart
                         + "  |  Min: " + state.getMinChips()
                 : "Ante: " + state.getAnte()
-                        + "  |  Bet: " + state.getSmallBet() + "/" + state.getBigBet()
+                        + "  |  " + betPart
                         + "  |  Min: " + state.getMinChips()
                         + "  |  Draw: " + state.getMaxDraw();
         FontMetrics sfm = g2.getFontMetrics();
@@ -560,6 +567,10 @@ public final class PokerTableCanvas extends JPanel {
             badge = "PAS";
             badgeBg = new Color(115, 22, 38, 225);
             badgeFg = new Color(255, 200, 210);
+        } else if (inPlay && player.chips() == 0) {
+            badge = "ALL-IN";
+            badgeBg = new Color(156, 78, 12, 235);
+            badgeFg = PokerTheme.GOLD_LIGHT;
         } else if (player.lastAction() != null) {
             badge = player.lastAction();
             badgeBg = new Color(28, 42, 66, 235);

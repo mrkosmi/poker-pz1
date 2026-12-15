@@ -1,6 +1,7 @@
 package pl.edu.agh.kis.pz1.poker.client.gui.model;
 
 import pl.edu.agh.kis.pz1.poker.model.eval.HandCategory;
+import pl.edu.agh.kis.pz1.poker.model.game.BettingLimit;
 import pl.edu.agh.kis.pz1.poker.model.game.GamePhase;
 import pl.edu.agh.kis.pz1.poker.model.game.PokerVariant;
 
@@ -72,6 +73,22 @@ public final class PokerLabels {
         return switch (variant) {
             case FIVE_CARD_DRAW -> "5-Card Draw";
             case TEXAS_HOLDEM -> "Texas Hold'em";
+        };
+    }
+
+    /**
+     * Zwraca czytelną nazwę struktury limitów licytacji.
+     *
+     * @param limit struktura limitów
+     * @return przyjazna nazwa struktury limitów
+     */
+    public static String bettingLimit(BettingLimit limit) {
+        if (limit == null) {
+            return "Fixed-Limit";
+        }
+        return switch (limit) {
+            case FIXED_LIMIT -> "Fixed-Limit";
+            case NO_LIMIT -> "No-Limit";
         };
     }
 

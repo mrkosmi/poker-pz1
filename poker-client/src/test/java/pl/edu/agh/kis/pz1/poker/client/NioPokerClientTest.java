@@ -49,7 +49,7 @@ class NioPokerClientTest {
                 try (SocketChannel serverSide = server.accept()) {
                     // Serwer wysyła połówkę ze znakiem UTF-8, a potem resztę + drugą sklejoną linię
                     byte[] payload = ("g1 p1 WELCOME GAME=g1 PLAYER=p1 CHIPS=500\n"
-                            + "g1 - LOBBY VARIANT=FIVE_CARD_DRAW PLAYERS=1/2 INITIATOR=p1 ANTE=10 SMALL_BET=10 BIG_BET=20 MIN_CHIPS=130 MAX_DRAW=5 MEMBERS=p1:Łukasz:500\n")
+                            + "g1 - LOBBY VARIANT=FIVE_CARD_DRAW LIMIT=FIXED_LIMIT PLAYERS=1/2 INITIATOR=p1 ANTE=10 SMALL_BET=10 BIG_BET=20 MIN_CHIPS=130 MAX_DRAW=5 MEMBERS=p1:Łukasz:500\n")
                             .getBytes(StandardCharsets.UTF_8);
 
                     serverSide.write(ByteBuffer.wrap(payload, 0, 15));
