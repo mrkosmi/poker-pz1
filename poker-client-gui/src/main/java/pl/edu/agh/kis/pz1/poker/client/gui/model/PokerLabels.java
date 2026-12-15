@@ -2,6 +2,7 @@ package pl.edu.agh.kis.pz1.poker.client.gui.model;
 
 import pl.edu.agh.kis.pz1.poker.model.eval.HandCategory;
 import pl.edu.agh.kis.pz1.poker.model.game.GamePhase;
+import pl.edu.agh.kis.pz1.poker.model.game.PokerVariant;
 
 /**
  * Polskie etykiety i czytelne opisy faz gry, układów pokerowych, akcji oraz kodów błędów protokołu.
@@ -50,7 +51,27 @@ public final class PokerLabels {
             case BET1 -> "LICYTACJA I";
             case DRAW -> "WYMIANA KART";
             case BET2 -> "LICYTACJA II";
+            case PRE_FLOP -> "PRE-FLOP";
+            case FLOP -> "FLOP";
+            case TURN -> "TURN";
+            case RIVER -> "RIVER";
             case END -> "KONIEC ROZDANIA";
+        };
+    }
+
+    /**
+     * Zwraca czytelną nazwę wariantu pokera.
+     *
+     * @param variant wariant pokera
+     * @return przyjazna nazwa wariantu
+     */
+    public static String variant(PokerVariant variant) {
+        if (variant == null) {
+            return "5-Card Draw";
+        }
+        return switch (variant) {
+            case FIVE_CARD_DRAW -> "5-Card Draw";
+            case TEXAS_HOLDEM -> "Texas Hold'em";
         };
     }
 

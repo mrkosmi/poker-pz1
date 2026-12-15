@@ -39,8 +39,10 @@ import javax.swing.border.EmptyBorder;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import pl.edu.agh.kis.pz1.poker.client.gui.model.LobbySummary;
+import pl.edu.agh.kis.pz1.poker.client.gui.model.PokerLabels;
 import pl.edu.agh.kis.pz1.poker.client.gui.theme.PokerTheme;
 import pl.edu.agh.kis.pz1.poker.model.card.Suit;
+import pl.edu.agh.kis.pz1.poker.model.game.PokerVariant;
 
 /**
  * Ekran startowy (Launcher) umożliwiający połączenie z serwerem TCP, przeglądanie listy otwartych
@@ -61,14 +63,15 @@ public final class LobbyLauncherPanel extends JPanel {
         /**
          * Żądanie utworzenia nowego stołu.
          *
+         * @param variant wybrany wariant pokera
          * @param name imię gracza
          * @param players liczba graczy ({@code 2..4})
          * @param ante wartość ante
          * @param smallBet mały zakład
          * @param chips początkowe żetony
-         * @param maxDraw limit wymienianych kart ({@code 1..5})
+         * @param maxDraw limit wymienianych kart ({@code 1..5} dla 5-Card Draw, {@code 0} dla Hold'em)
          */
-        void onCreateTable(String name, int players, int ante, int smallBet, int chips, int maxDraw);
+        void onCreateTable(PokerVariant variant, String name, int players, int ante, int smallBet, int chips, int maxDraw);
 
         /**
          * Żądanie dołączenia do istniejącego stołu.
@@ -87,6 +90,7 @@ public final class LobbyLauncherPanel extends JPanel {
 
     private final JLabel connectionStatusLabel;
 
+    private final JComboBox<PokerVariant> variantCombo;
     private final JTextField createNameField;
     private final JComboBox<Integer> playersCombo;
     private final JTextField anteField;
@@ -132,7 +136,7 @@ public final class LobbyLauncherPanel extends JPanel {
         titleStack.setOpaque(false);
         titleStack.setLayout(new BoxLayout(titleStack, BoxLayout.Y_AXIS));
 
-        JLabel title = new JLabel("KOSMIPOKER  •  5-CARD DRAW");
+        JLabel title = new JLabel("KOSMIPOKER  •  5-CARD DRAW & TEXAS HOLD'EM");
         title.setFont(PokerTheme.uiFont(Font.BOLD, 24f));
         title.setForeground(PokerTheme.GOLD_LIGHT);
 
@@ -168,6 +172,21 @@ public final class LobbyLauncherPanel extends JPanel {
 
         JPanel createForm = new JPanel(new GridBagLayout());
         createForm.setOpaque(false);
+        variantCombo = new JComboBox<>(PokerVariant.values());
+        variantCombo.setSelectedItem(PokerVariant.FIVE_CARD_DRAW);
+        variantCombo.setFont(PokerTheme.uiFont(Font.BOLD, 13f));
+        variantCombo.setBackground(PokerTheme.BG_INPUT);
+        variantCombo.setForeground(PokerTheme.TEXT_PRIMARY);
+        variantCombo.setRenderer((list, value, index, isSelected, cellHasFocus) -> {
+            JLabel lbl = new JLabel(PokerLabels.variant(value));
+            lbl.setOpaque(true);
+            lbl.setBorder(new EmptyBorder(4, 8, 4, 8));
+            lbl.setFont(PokerTheme.uiFont(Font.BOLD, 13f));
+            lbl.setBackground(isSelected ? PokerTheme.BG_CARD_PANEL : PokerTheme.BG_INPUT);
+            lbl.setForeground(PokerTheme.TEXT_PRIMARY);
+            return lbl;
+        });
+
         createNameField = styledField("Gracz1", 14);
         playersCombo = styledCombo(new Integer[]{2, 3, 4}, 3);
         anteField = styledField("10", 8);
@@ -178,16 +197,19 @@ public final class LobbyLauncherPanel extends JPanel {
         stakesPreviewLabel.setFont(PokerTheme.monoFont(Font.PLAIN, 11.5f));
         stakesPreviewLabel.setForeground(PokerTheme.GOLD);
 
-        addFormRow(createForm, 0, "Twoje imię", createNameField);
-        addFormRow(createForm, 1, "Liczba graczy", playersCombo);
-        addFormRow(createForm, 2, "Ante", anteField);
-        addFormRow(createForm, 3, "Small Bet", smallBetField);
-        addFormRow(createForm, 4, "Żetony startowe", createChipsField);
-        addFormRow(createForm, 5, "Limit wymiany", maxDrawCombo);
+        variantCombo.addActionListener(e -> onVariantChanged());
+
+        addFormRow(createForm, 0, "Wariant gry", variantCombo);
+        addFormRow(createForm, 1, "Twoje imię", createNameField);
+        addFormRow(createForm, 2, "Liczba graczy", playersCombo);
+        addFormRow(createForm, 3, "Ante", anteField);
+        addFormRow(createForm, 4, "Small Bet", smallBetField);
+        addFormRow(createForm, 5, "Żetony startowe", createChipsField);
+        addFormRow(createForm, 6, "Limit wymiany", maxDrawCombo);
 
         GridBagConstraints prevGbc = new GridBagConstraints();
         prevGbc.gridx = 0;
-        prevGbc.gridy = 6;
+        prevGbc.gridy = 7;
         prevGbc.gridwidth = 2;
         prevGbc.anchor = GridBagConstraints.NORTHWEST;
         prevGbc.weighty = 1.0;
@@ -429,18 +451,30 @@ public final class LobbyLauncherPanel extends JPanel {
         listener.onRefreshLobbies();
     }
 
+    private void onVariantChanged() {
+        PokerVariant selected = (PokerVariant) variantCombo.getSelectedItem();
+        boolean holdem = selected == PokerVariant.TEXAS_HOLDEM;
+        anteField.setText(holdem ? "0" : "10");
+        maxDrawCombo.setEnabled(!holdem);
+        updateStakesPreview();
+    }
+
     private void submitCreate() {
         clearFeedback();
+        PokerVariant variant = (PokerVariant) variantCombo.getSelectedItem();
+        boolean holdem = variant == PokerVariant.TEXAS_HOLDEM;
         String name = validateName(createNameField.getText());
-        Integer ante = parsePositiveInt(anteField.getText(), "Ante musi być liczbą całkowitą > 0.");
+        Integer ante = holdem
+                ? parseNonNegativeInt(anteField.getText(), "Ante musi być liczbą całkowitą >= 0.")
+                : parsePositiveInt(anteField.getText(), "Ante musi być liczbą całkowitą > 0.");
         Integer smallBet = parsePositiveInt(smallBetField.getText(), "Small Bet musi być liczbą całkowitą > 0.");
         Integer chips = parsePositiveInt(createChipsField.getText(), "Żetony muszą być liczbą całkowitą > 0.");
         if (name == null || ante == null || smallBet == null || chips == null) {
             return;
         }
         int players = (Integer) playersCombo.getSelectedItem();
-        int maxDraw = (Integer) maxDrawCombo.getSelectedItem();
-        listener.onCreateTable(name, players, ante, smallBet, chips, maxDraw);
+        int maxDraw = holdem ? 0 : (Integer) maxDrawCombo.getSelectedItem();
+        listener.onCreateTable(variant, name, players, ante, smallBet, chips, maxDraw);
     }
 
     private void submitJoin() {
@@ -492,10 +526,32 @@ public final class LobbyLauncherPanel extends JPanel {
         }
     }
 
+    private Integer parseNonNegativeInt(String raw, String errorMsg) {
+        try {
+            int val = Integer.parseInt(raw.trim());
+            if (val < 0) {
+                showFeedback(errorMsg, true);
+                return null;
+            }
+            return val;
+        } catch (NumberFormatException ex) {
+            showFeedback(errorMsg, true);
+            return null;
+        }
+    }
+
     private void updateStakesPreview() {
         try {
+            PokerVariant variant = (PokerVariant) variantCombo.getSelectedItem();
             int ante = Integer.parseInt(anteField.getText().trim());
             int small = Integer.parseInt(smallBetField.getText().trim());
+            if (variant == PokerVariant.TEXAS_HOLDEM && ante >= 0 && small > 0) {
+                int sb = Math.max(1, small / 2);
+                int big = small * 2;
+                int minChips = ante + 24 * small;
+                stakesPreviewLabel.setText("SB/BB: " + sb + "/" + small + "  •  Big: " + big + "  •  Min: " + minChips);
+                return;
+            }
             if (ante > 0 && small > 0) {
                 int big = small * 2;
                 int minChips = ante + 12 * small;

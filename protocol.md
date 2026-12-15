@@ -1,4 +1,4 @@
-# Specyfikacja protokołu tekstowego — Poker 5-Card Draw (Fixed-Limit)
+# Specyfikacja protokołu tekstowego — Poker (5-Card Draw & Texas Hold'em Fixed-Limit)
 
 Dokument stanowi pełny kontrakt warstwy komunikacyjnej realizowanej w module `poker-common` (enkoder/parser `ProtocolCodec`, ramkowanie `LineFrameDecoder`, kolejka zapisu `ChannelWriteQueue`) oraz używanej przez `poker-server` i `poker-client`.
 
@@ -39,7 +39,7 @@ parameter = KEY , "=" , VALUE ;                  (* brak białych znaków w KEY 
 2. `CREATE` tworzy nową grę, przypisuje połączenie do roli inicjatora (`p1`) i odsyła prywatne `WELCOME` oraz publiczne `LOBBY`.
 3. `JOIN` dopisuje połączenie do istniejącej gry w fazie `LOBBY`, przydziela kolejny identyfikator (`p2`, `p3`, `p4`) i odsyła `WELCOME` oraz zaktualizowane `LOBBY`.
 4. **Powiązanie tożsamości:** serwer wiąże konkretny `SocketChannel` z parą `(gameId, playerId)`. Podanie w wiadomości cudzego `PLAYER_ID` lub innego `GAME_ID` jest odrzucane odpowiedzią `ERR CODE=IMPERSONATION` (bez zmiany stanu gry).
-5. **Prywatność kart:** komunikaty `HAND` oraz `STATE` mają ustawiony konkretny `PLAYER_ID` i są wysyłane wyłącznie do właściciela ręki. Zdarzenia publiczne (`LOBBY`, `TURN`, `MOVE`, `DRAW_DONE`, `END`) mają `PLAYER_ID = -` i nigdy nie zawierają cudzych kart. Komunikat `SHOWDOWN` wysyłany jest wyłącznie przy wyłożeniu kart dla graczy, którzy nie spasowali.
+5. **Prywatność kart:** komunikaty `HAND` oraz `STATE` mają ustawiony konkretny `PLAYER_ID` i są wysyłane wyłącznie do właściciela ręki. Zdarzenia publiczne (`LOBBY`, `BOARD`, `TURN`, `MOVE`, `DRAW_DONE`, `END`) mają `PLAYER_ID = -` i nigdy nie zawierają cudzych prywatnych kart. Komunikat `SHOWDOWN` wysyłany jest wyłącznie przy wyłożeniu kart dla graczy, którzy nie spasowali.
 
 ---
 
@@ -47,16 +47,16 @@ parameter = KEY , "=" , VALUE ;                  (* brak białych znaków w KEY 
 
 | Akcja | `GAME_ID` | `PLAYER_ID` | Dopuszczalna faza | Parametry (typ) | Odpowiedź poprawna | Typowe kody błędów |
 | --- | --- | --- | --- | --- | --- | --- |
-| `CREATE` | `-` | `-` | Brak aktywnej gry (lub poprzednia w `END`) | `NAME` (token UTF-8 bez `:` `,` `=`, wym.); opcj.: `PLAYERS` (int 2..4), `ANTE` (int > 0), `SMALL_BET` (int > 0), `CHIPS` (int >= min), `MAX_DRAW` (int 1..5) | `gX p1 WELCOME GAME=gX PLAYER=p1 CHIPS=...` + broadcast `LOBBY` | `INVALID_CONFIG`, `INSUFFICIENT_CHIPS`, `ALREADY_IN_GAME`, `INVALID_PARAM_VALUE` |
+| `CREATE` | `-` | `-` | Brak aktywnej gry (lub poprzednia w `END`) | `NAME` (token UTF-8 bez `:` `,` `=`, wym.); opcj.: `VARIANT` (`FIVE_CARD_DRAW` \| `TEXAS_HOLDEM`), `PLAYERS` (int 2..4), `ANTE` (int > 0 dla Draw, >= 0 dla Hold'em), `SMALL_BET` (int > 0), `CHIPS` (int >= min), `MAX_DRAW` (int 1..5 dla Draw, 0 dla Hold'em) | `gX p1 WELCOME GAME=gX PLAYER=p1 CHIPS=...` + broadcast `LOBBY` | `INVALID_CONFIG`, `INSUFFICIENT_CHIPS`, `ALREADY_IN_GAME`, `INVALID_PARAM_VALUE` |
 | `LIST` | `-` | `-` | Dowolna | brak | `- - GAMES LOBBIES=-` lub `id:inicjator:n/max:ante:smallBet:minChips:maxDraw,...` | `INVALID_ID`, `UNKNOWN_PARAM` |
 | `JOIN` | wymagane | `-` | `LOBBY` | `NAME` (token UTF-8 bez `:` `,` `=`, wym.); opcj.: `CHIPS` (int >= min) | `gX pY WELCOME GAME=gX PLAYER=pY CHIPS=...` + broadcast `LOBBY` | `GAME_NOT_FOUND`, `GAME_FULL`, `INVALID_PHASE`, `INSUFFICIENT_CHIPS`, `ALREADY_IN_GAME` |
-| `START` | wymagane | wymagane | `LOBBY` (tylko inicjator) | brak | `OK ACTION=START`, prywatne `HAND` dla każdego gracza, broadcast `TURN` | `UNAUTHORIZED`, `NOT_ENOUGH_PLAYERS`, `INVALID_PHASE`, `IMPERSONATION` |
-| `CHECK` | wymagane | wymagane | `BET1`, `BET2` (własna tura) | brak | `OK ACTION=CHECK`, broadcast `MOVE`, następne `TURN` lub `SHOWDOWN`+`END` | `OUT_OF_TURN`, `INVALID_PHASE`, `INVALID_MOVE`, `IMPERSONATION` |
-| `BET` | wymagane | wymagane | `BET1`, `BET2` (własna tura; `currentBet == 0`) | brak *(stały krok: `smallBet` w `BET1`, `bigBet` w `BET2`)* | `OK ACTION=BET`, broadcast `MOVE`, broadcast `TURN` | `OUT_OF_TURN`, `INVALID_PHASE`, `INVALID_MOVE`, `IMPERSONATION` |
-| `CALL` | wymagane | wymagane | `BET1`, `BET2` (własna tura; `currentBet > currentRoundBet`) | brak *(dopłata wyliczana przez serwer)* | `OK ACTION=CALL`, broadcast `MOVE`, następne `TURN` lub `SHOWDOWN`+`END` | `OUT_OF_TURN`, `INVALID_PHASE`, `INVALID_MOVE`, `IMPERSONATION` |
-| `RAISE` | wymagane | wymagane | `BET1`, `BET2` (własna tura; `currentBet > 0` i `< 3` podbicia) | brak *(stały krok rundy)* | `OK ACTION=RAISE`, broadcast `MOVE`, broadcast `TURN` | `OUT_OF_TURN`, `INVALID_PHASE`, `INVALID_MOVE`, `IMPERSONATION` |
-| `FOLD` | wymagane | wymagane | `BET1`, `BET2` (własna tura) | brak | `OK ACTION=FOLD`, broadcast `MOVE`, następne `TURN` lub `END REASON=FOLD` | `OUT_OF_TURN`, `INVALID_PHASE`, `IMPERSONATION` |
-| `DRAW` | wymagane | wymagane | `DRAW` (własna tura) | `CARDS` (`-` lub lista intów po `,`, wym.) | `OK ACTION=DRAW`, prywatne `HAND` z nową ręką, broadcast `DRAW_DONE`, następne `TURN` | `OUT_OF_TURN`, `INVALID_PHASE`, `ILLEGAL_DRAW`, `INVALID_PARAM_VALUE`, `IMPERSONATION` |
+| `START` | wymagane | wymagane | `LOBBY` (tylko inicjator) | brak | `OK ACTION=START`, prywatne `HAND` dla każdego gracza (5 kart Draw / 2 karty Hold'em), broadcast `TURN` | `UNAUTHORIZED`, `NOT_ENOUGH_PLAYERS`, `INVALID_PHASE`, `IMPERSONATION` |
+| `CHECK` | wymagane | wymagane | Faza licytacji (`BET1`, `BET2`, `PRE_FLOP`, `FLOP`, `TURN`, `RIVER`; własna tura) | brak | `OK ACTION=CHECK`, broadcast `MOVE`, opcj. `BOARD`, następne `TURN` lub `SHOWDOWN`+`END` | `OUT_OF_TURN`, `INVALID_PHASE`, `INVALID_MOVE`, `IMPERSONATION` |
+| `BET` | wymagane | wymagane | Faza licytacji (własna tura; `currentBet == 0`) | brak *(stały krok: `smallBet` lub `bigBet` zależnie od fazy)* | `OK ACTION=BET`, broadcast `MOVE`, broadcast `TURN` | `OUT_OF_TURN`, `INVALID_PHASE`, `INVALID_MOVE`, `IMPERSONATION` |
+| `CALL` | wymagane | wymagane | Faza licytacji (własna tura; `currentBet > currentRoundBet`) | brak *(dopłata wyliczana przez serwer)* | `OK ACTION=CALL`, broadcast `MOVE`, opcj. `BOARD`, następne `TURN` lub `SHOWDOWN`+`END` | `OUT_OF_TURN`, `INVALID_PHASE`, `INVALID_MOVE`, `IMPERSONATION` |
+| `RAISE` | wymagane | wymagane | Faza licytacji (własna tura; `currentBet > 0` i `< 3` podbicia) | brak *(stały krok rundy)* | `OK ACTION=RAISE`, broadcast `MOVE`, broadcast `TURN` | `OUT_OF_TURN`, `INVALID_PHASE`, `INVALID_MOVE`, `IMPERSONATION` |
+| `FOLD` | wymagane | wymagane | Faza licytacji (własna tura) | brak | `OK ACTION=FOLD`, broadcast `MOVE`, opcj. `BOARD`, następne `TURN` lub `END REASON=FOLD` | `OUT_OF_TURN`, `INVALID_PHASE`, `IMPERSONATION` |
+| `DRAW` | wymagane | wymagane | `DRAW` (tylko `FIVE_CARD_DRAW`, własna tura) | `CARDS` (`-` lub lista intów po `,`, wym.) | `OK ACTION=DRAW`, prywatne `HAND` z nową ręką, broadcast `DRAW_DONE`, następne `TURN` | `OUT_OF_TURN`, `INVALID_PHASE`, `ILLEGAL_DRAW`, `INVALID_PARAM_VALUE`, `IMPERSONATION` |
 | `STATUS` | wymagane | wymagane | Dowolna po dołączeniu (`LOBBY`..`END`) | brak | prywatne `STATE` z własną ręką odbiorcy | `GAME_NOT_FOUND`, `PLAYER_NOT_FOUND`, `IMPERSONATION` |
 | `LEAVE` | wymagane | wymagane | Dowolna po dołączeniu (`LOBBY`..`END`) | brak | `OK ACTION=LEAVE`, zaktualizowane `LOBBY` lub `MOVE ACTION=LEAVE` + `TURN`/`END` | `GAME_NOT_FOUND`, `PLAYER_NOT_FOUND`, `IMPERSONATION` |
 | `QUIT` | opcjonalne (`-` lub ID) | opcjonalne (`-` lub ID) | Dowolna | brak | `OK ACTION=QUIT` (+ efekt `LEAVE` jeśli gracz był w grze), zamknięcie kanału | `IMPERSONATION` |
@@ -70,13 +70,14 @@ parameter = KEY , "=" , VALUE ;                  (* brak białych znaków w KEY 
 | `WELCOME` | wymagane | wymagane | Właściciel połączenia | `GAME`, `PLAYER`, `CHIPS` | Potwierdzenie utworzenia lub dołączenia do gry i przydzielenia ID |
 | `OK` | opcjonalne | opcjonalne | Nadawca żądania | `ACTION` | Potwierdzenie wykonania żądania (np. `START`, `BET`, `DRAW`, `LEAVE`, `QUIT`) |
 | `ERR` | opcjonalne | opcjonalne | Nadawca żądania | `CODE` | Kontrolowany błąd składniowy, uprawnień lub reguł gry |
-| `LOBBY` | wymagane | `-` | Wszyscy w grze | `PLAYERS` (`n/max`), `INITIATOR`, `ANTE`, `SMALL_BET`, `BIG_BET`, `MIN_CHIPS`, `MAX_DRAW`, `MEMBERS` (`id:name:chips,...`) | Aktualny stan poczekalni i konfiguracja stołu |
+| `LOBBY` | wymagane | `-` | Wszyscy w grze | `VARIANT`, `PLAYERS` (`n/max`), `INITIATOR`, `ANTE`, `SMALL_BET`, `BIG_BET`, `MIN_CHIPS`, `MAX_DRAW`, `MEMBERS` (`id:name:chips,...`) | Aktualny stan poczekalni, wariant i konfiguracja stołu |
 | `GAMES` | `-` | `-` | Nadawca żądania `LIST` (oraz subskrybenci po zmianach w otwartych lobby) | `LOBBIES` (`-` lub lista `id:inicjator:n/max:ante:smallBet:minChips:maxDraw,...`) | Lista gier z otwartym lobby i wolnymi miejscami; po wysłaniu `LIST` klient spoza gry otrzymuje automatyczne aktualizacje push do czasu wejścia do stołu lub rozłączenia |
-| `HAND` | wymagane | wymagane | **Wyłącznie właściciel ręki** | `CARDS` (`AS,TD,7H,7C,2S`) | Prywatne rozdanie początkowe lub zaktualizowana ręka po `DRAW` |
+| `HAND` | wymagane | wymagane | **Wyłącznie właściciel ręki** | `CARDS` (`AS,10D,7H,7C,2S` lub `AS,KS`) | Prywatne rozdanie początkowe (5 kart Draw / 2 karty Hold'em) lub zaktualizowana ręka po `DRAW` |
+| `BOARD` | wymagane | `-` | Wszyscy w grze | `PHASE` (`FLOP` \| `TURN` \| `RIVER`), `CARDS` (3..5 kodów po `,`) | Publiczne wyłożenie kart wspólnych na stole w Texas Hold'em (wysyłane przed `TURN` nowej ulicy) |
 | `TURN` | wymagane | `-` | Wszyscy w grze | `PLAYER`, `PHASE`, `POT`, `CURRENT_BET`, `CALL`, `STEP`, `RAISES_LEFT` | Informacja o aktualnej fazie, puli i graczu uprawnionym do ruchu |
 | `MOVE` | wymagane | `-` | Wszyscy w grze | `PLAYER`, `ACTION`, `POT`, `CHIPS`, `CURRENT_BET` | Publiczne powiadomienie o wykonanym ruchu licytacji lub opuszczeniu gry |
 | `DRAW_DONE` | wymagane | `-` | Wszyscy w grze | `PLAYER`, `COUNT` | Publiczna informacja o liczbie wymienionych kart (bez ujawniania kart) |
-| `STATE` | wymagane | wymagane | **Wyłącznie pytający gracz** | `PHASE`, `TURN` (`id` lub `-`), `POT`, `CURRENT_BET`, `CALL`, `STEP`, `RAISES_LEFT`, `HAND` (karty odbiorcy lub `-`), `PLAYERS` (`id:name:chips:ACTIVE\|FOLDED,...`) | Pełny stan publiczny stołu + prywatna ręka wyłącznie pytającego gracza |
+| `STATE` | wymagane | wymagane | **Wyłącznie pytający gracz** | `PHASE`, `TURN` (`id` lub `-`), `POT`, `CURRENT_BET`, `CALL`, `STEP`, `RAISES_LEFT`, `HAND` (karty odbiorcy lub `-`), `BOARD` (karty wspólne lub `-`), `PLAYERS` (`id:name:chips:ACTIVE\|FOLDED,...`) | Pełny stan publiczny stołu (z kartami wspólnymi) + prywatna ręka wyłącznie pytającego gracza |
 | `SHOWDOWN` | wymagane | `-` | Wszyscy w grze | `PLAYER`, `CARDS`, `CATEGORY` | Ujawnienie kart i kategorii układu gracza uczestniczącego w wyłożeniu |
 | `END` | wymagane | `-` | Wszyscy w grze | `REASON` (`SHOWDOWN` lub `FOLD`), `PAYOUTS` (`id:kwota,...`), `CHIPS` (`id:saldo,...`) | Zakończenie rozdania, wypłaty z puli i końcowe salda żetonów |
 
@@ -107,11 +108,11 @@ parameter = KEY , "=" , VALUE ;                  (* brak białych znaków w KEY 
 ```text
 C1 -> S: - - CREATE PLAYERS=2 ANTE=10 SMALL_BET=10 NAME=Ala CHIPS=500
 S -> C1: g1 p1 WELCOME GAME=g1 PLAYER=p1 CHIPS=500
-S -> all: g1 - LOBBY PLAYERS=1/2 INITIATOR=p1 ANTE=10 SMALL_BET=10 BIG_BET=20 MIN_CHIPS=130 MAX_DRAW=5 MEMBERS=p1:Ala:500
+S -> all: g1 - LOBBY VARIANT=FIVE_CARD_DRAW PLAYERS=1/2 INITIATOR=p1 ANTE=10 SMALL_BET=10 BIG_BET=20 MIN_CHIPS=130 MAX_DRAW=5 MEMBERS=p1:Ala:500
 
 C2 -> S: g1 - JOIN NAME=Jan CHIPS=500
 S -> C2: g1 p2 WELCOME GAME=g1 PLAYER=p2 CHIPS=500
-S -> all: g1 - LOBBY PLAYERS=2/2 INITIATOR=p1 ANTE=10 SMALL_BET=10 BIG_BET=20 MIN_CHIPS=130 MAX_DRAW=5 MEMBERS=p1:Ala:500,p2:Jan:500
+S -> all: g1 - LOBBY VARIANT=FIVE_CARD_DRAW PLAYERS=2/2 INITIATOR=p1 ANTE=10 SMALL_BET=10 BIG_BET=20 MIN_CHIPS=130 MAX_DRAW=5 MEMBERS=p1:Ala:500,p2:Jan:500
 
 C1 -> S: g1 p1 START
 S -> C1: g1 p1 OK ACTION=START
@@ -140,4 +141,21 @@ S -> C2: g1 p2 OK ACTION=DRAW
 S -> C2: g1 p2 HAND CARDS=AH,KH,QH,7H,2C
 S -> all: g1 - DRAW_DONE PLAYER=p2 COUNT=0
 S -> all: g1 - TURN PLAYER=p1 PHASE=BET2 POT=40 CURRENT_BET=0 CALL=0 STEP=20 RAISES_LEFT=3
+```
+
+### Przykład Texas Hold'em (`VARIANT=TEXAS_HOLDEM`)
+
+```text
+C1 -> S: - - CREATE NAME=Ala VARIANT=TEXAS_HOLDEM PLAYERS=2 SMALL_BET=10 CHIPS=500
+S -> C1: g2 p1 WELCOME GAME=g2 PLAYER=p1 CHIPS=500
+S -> all: g2 - LOBBY VARIANT=TEXAS_HOLDEM PLAYERS=1/2 INITIATOR=p1 ANTE=0 SMALL_BET=10 BIG_BET=20 MIN_CHIPS=240 MAX_DRAW=0 MEMBERS=p1:Ala:500
+...
+C1 -> S: g2 p1 START
+S -> C1: g2 p1 OK ACTION=START
+S -> C1: g2 p1 HAND CARDS=AS,KS
+S -> C2: g2 p2 HAND CARDS=QD,JC
+S -> all: g2 - TURN PLAYER=p1 PHASE=PRE_FLOP POT=15 CURRENT_BET=10 CALL=5 STEP=10 RAISES_LEFT=3
+...
+S -> all: g2 - BOARD PHASE=FLOP CARDS=QS,JS,10S
+S -> all: g2 - TURN PLAYER=p1 PHASE=FLOP POT=20 CURRENT_BET=0 CALL=0 STEP=10 RAISES_LEFT=3
 ```

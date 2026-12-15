@@ -16,6 +16,7 @@ import pl.edu.agh.kis.pz1.poker.common.protocol.MessageType;
 import pl.edu.agh.kis.pz1.poker.common.protocol.ProtocolCodec;
 import pl.edu.agh.kis.pz1.poker.common.protocol.ProtocolException;
 import pl.edu.agh.kis.pz1.poker.common.protocol.ProtocolMessage;
+import pl.edu.agh.kis.pz1.poker.model.game.PokerVariant;
 
 /**
  * Klient sieciowy warstwy GUI wykorzystujący {@link SocketChannel} ({@code java.nio}),
@@ -105,18 +106,21 @@ public final class GuiPokerNetworkClient implements AutoCloseable {
     /**
      * Wysyła żądanie utworzenia nowego stołu ({@code CREATE}).
      *
+     * @param variant wybrany wariant pokera
      * @param name imię gracza
      * @param players liczba graczy ({@code 2..4})
      * @param ante wartość ante
      * @param smallBet mały zakład
      * @param chips początkowe żetony
-     * @param maxDraw limit wymienianych kart ({@code 1..5})
+     * @param maxDraw limit wymienianych kart ({@code 1..5} dla 5-Card Draw, {@code 0} dla Texas Hold'em)
      * @throws IOException gdy wysyłka nie powiedzie się
      */
-    public void sendCreate(String name, int players, int ante, int smallBet, int chips, int maxDraw)
+    public void sendCreate(
+            PokerVariant variant, String name, int players, int ante, int smallBet, int chips, int maxDraw)
             throws IOException {
         Map<String, String> params = new LinkedHashMap<>();
         params.put("NAME", name);
+        params.put("VARIANT", variant.name());
         params.put("PLAYERS", String.valueOf(players));
         params.put("ANTE", String.valueOf(ante));
         params.put("SMALL_BET", String.valueOf(smallBet));

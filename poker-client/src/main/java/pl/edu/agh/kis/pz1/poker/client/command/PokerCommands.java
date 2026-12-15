@@ -12,7 +12,8 @@ import pl.edu.agh.kis.pz1.poker.common.protocol.ProtocolMessage;
  */
 public final class PokerCommands {
 
-    private static final String[] CREATE_OPTIONAL_KEYS = {"PLAYERS", "ANTE", "SMALL_BET", "CHIPS", "MAX_DRAW"};
+    private static final String[] DRAW_OPTIONAL_KEYS = {"PLAYERS", "ANTE", "SMALL_BET", "CHIPS", "MAX_DRAW"};
+    private static final String[] HOLDEM_OPTIONAL_KEYS = {"PLAYERS", "SMALL_BET", "CHIPS"};
 
     private PokerCommands() {
     }
@@ -23,7 +24,24 @@ public final class PokerCommands {
      * @param registry docelowy rejestr komend
      */
     public static void registerAll(CommandRegistry registry) {
-        registry.register(new CreateCommand());
+        registry.register(new CreateCommand(
+                "create",
+                "create <imie> [gracze] [ante] [smallBet] [chips] [maxDraw]",
+                "utwórz nowy stół (domyślny wariant serwera) i dołącz jako inicjator",
+                null,
+                DRAW_OPTIONAL_KEYS));
+        registry.register(new CreateCommand(
+                "create-draw",
+                "create-draw <imie> [gracze] [ante] [smallBet] [chips] [maxDraw]",
+                "utwórz stół 5-Card Draw i dołącz jako inicjator",
+                "FIVE_CARD_DRAW",
+                DRAW_OPTIONAL_KEYS));
+        registry.register(new CreateCommand(
+                "create-holdem",
+                "create-holdem <imie> [gracze] [smallBet] [chips]",
+                "utwórz stół Texas Hold'em i dołącz jako inicjator",
+                "TEXAS_HOLDEM",
+                HOLDEM_OPTIONAL_KEYS));
         registry.register(new ListCommand());
         registry.register(new JoinCommand());
         registry.register(new SimpleActionCommand("start", "rozpocznij rozdanie (inicjator)", MessageType.START));
@@ -68,36 +86,29 @@ public final class PokerCommands {
         }
     }
 
-    private static final class CreateCommand implements ClientCommand {
-
-        @Override
-        public String name() {
-            return "create";
-        }
-
-        @Override
-        public String usage() {
-            return "create <imie> [gracze] [ante] [smallBet] [chips] [maxDraw]";
-        }
-
-        @Override
-        public String description() {
-            return "utwórz nowy stół i dołącz jako inicjator";
-        }
+    private record CreateCommand(
+            String name,
+            String usage,
+            String description,
+            String fixedVariant,
+            String[] optionalKeys) implements ClientCommand {
 
         @Override
         public void execute(String rawArgs, ClientContext context) throws IOException {
             if (rawArgs.isEmpty()) {
-                throw new IllegalArgumentException("Użycie: " + usage());
+                throw new IllegalArgumentException("Użycie: " + usage);
             }
             String[] tokens = rawArgs.split("\\s+");
-            if (tokens.length > 6) {
-                throw new IllegalArgumentException("Użycie: " + usage());
+            if (tokens.length > optionalKeys.length + 1) {
+                throw new IllegalArgumentException("Użycie: " + usage);
             }
             Map<String, String> params = new LinkedHashMap<>();
             params.put("NAME", tokens[0]);
+            if (fixedVariant != null) {
+                params.put("VARIANT", fixedVariant);
+            }
             for (int i = 1; i < tokens.length; i++) {
-                params.put(CREATE_OPTIONAL_KEYS[i - 1], tokens[i]);
+                params.put(optionalKeys[i - 1], tokens[i]);
             }
             context.send(new ProtocolMessage(null, null, MessageType.CREATE, params));
         }

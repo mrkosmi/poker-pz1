@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import pl.edu.agh.kis.pz1.poker.common.protocol.MessageType;
 import pl.edu.agh.kis.pz1.poker.common.protocol.ProtocolMessage;
 import pl.edu.agh.kis.pz1.poker.model.card.Deck;
+import pl.edu.agh.kis.pz1.poker.model.game.PokerVariant;
 
 /**
  * Testy jednostkowe dla {@link ServerConfig} oraz {@link TableEngine} w pamięci (bez gniazd TCP).
@@ -49,6 +50,8 @@ class TableEngineTest {
         assertThrows(IllegalArgumentException.class, () -> new ServerConfig(" ", 8080, 3, 10, 10, 1000, 5));
         assertThrows(IllegalArgumentException.class, () -> new ServerConfig("0.0.0.0", -1, 3, 10, 10, 1000, 5));
         assertThrows(IllegalArgumentException.class, () -> new ServerConfig("0.0.0.0", 70000, 3, 10, 10, 1000, 5));
+        assertThrows(IllegalArgumentException.class,
+                () -> new ServerConfig("0.0.0.0", 8080, null, 3, 10, 10, 1000, 5));
     }
 
     @Test
@@ -79,6 +82,7 @@ class TableEngineTest {
         engine.handleLine(1, "- - CREATE NAME=Ala CHIPS=500");
         assertEquals(1, engine.activeRoomCount());
         assertEquals(MessageType.LOBBY, sink.lastFor(1).type());
+        assertEquals("FIVE_CARD_DRAW", sink.lastFor(1).getParam("VARIANT"));
 
         // Próba drugiego CREATE z tej samej aktywnej sesji -> ALREADY_IN_GAME
         engine.handleLine(1, "- - CREATE NAME=Ala");
@@ -98,12 +102,13 @@ class TableEngineTest {
         assertEquals(MessageType.OK, sink.lastFor(2).type());
         assertEquals(List.of(2), sink.closed);
 
-        // STATUS w LOBBY ma HAND=-
+        // STATUS w LOBBY ma HAND=- oraz BOARD=-
         engine.handleLine(1, "g1 p1 STATUS");
         ProtocolMessage lobbyState = sink.lastFor(1);
         assertEquals(MessageType.STATE, lobbyState.type());
         assertEquals("LOBBY", lobbyState.getParam("PHASE"));
         assertEquals("-", lobbyState.getParam("HAND"));
+        assertEquals("-", lobbyState.getParam("BOARD"));
         assertEquals("-", lobbyState.getParam("TURN"));
 
         // LEAVE z jednoosobowego lobby usuwa pusty pokój
@@ -206,5 +211,32 @@ class TableEngineTest {
         engine.handleDisconnect(60);
         engine.handleLine(4, "- - CREATE NAME=Marek PLAYERS=2");
         assertEquals(countBeforeDisconnect, sink.forConn(60).size());
+    }
+
+    @Test
+    void createsTexasHoldemTableAndSupportsExplicitVariantOverrideOnHoldemServer() {
+        RecordingSink sink = new RecordingSink();
+        ServerConfig holdemDefault = new ServerConfig(
+                "0.0.0.0", 0, PokerVariant.TEXAS_HOLDEM, 2, 0, 10, 1000, 0);
+        TableEngine engine = new TableEngine(holdemDefault, sink, Deck::standard);
+
+        // Domyślny CREATE na serwerze Hold'em tworzy stół TEXAS_HOLDEM (ante=0, maxDraw=0)
+        engine.handleLine(1, "- - CREATE NAME=Ala");
+        assertEquals("TEXAS_HOLDEM", sink.lastFor(1).getParam("VARIANT"));
+        assertEquals("0", sink.lastFor(1).getParam("ANTE"));
+        assertEquals("0", sink.lastFor(1).getParam("MAX_DRAW"));
+        assertEquals("240", sink.lastFor(1).getParam("MIN_CHIPS"));
+
+        engine.handleLine(2, "g1 - JOIN NAME=Jan");
+        engine.handleLine(1, "g1 p1 START");
+        // DRAW jest zabronione w Texas Hold'em
+        engine.handleLine(1, "g1 p1 DRAW CARDS=0");
+        assertEquals("INVALID_PHASE", sink.lastFor(1).getParam("CODE"));
+
+        // Równocześnie inny klient może utworzyć stół FIVE_CARD_DRAW na tym samym serwerze
+        engine.handleLine(3, "- - CREATE NAME=Ola VARIANT=FIVE_CARD_DRAW PLAYERS=2");
+        assertEquals("FIVE_CARD_DRAW", sink.lastFor(3).getParam("VARIANT"));
+        assertEquals("10", sink.lastFor(3).getParam("ANTE"));
+        assertEquals("5", sink.lastFor(3).getParam("MAX_DRAW"));
     }
 }

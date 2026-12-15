@@ -33,6 +33,7 @@ import pl.edu.agh.kis.pz1.poker.common.protocol.ProtocolCodec;
 import pl.edu.agh.kis.pz1.poker.common.protocol.ProtocolException;
 import pl.edu.agh.kis.pz1.poker.common.protocol.ProtocolMessage;
 import pl.edu.agh.kis.pz1.poker.model.game.GamePhase;
+import pl.edu.agh.kis.pz1.poker.model.game.PokerVariant;
 
 /**
  * Główne okno graficznego klienta pokera zarządzające przełączaniem między ekranem startowym
@@ -72,7 +73,7 @@ public final class PokerGuiFrame extends JFrame {
      * @param initialPort port serwera
      */
     public PokerGuiFrame(String initialHost, int initialPort) {
-        super("KosmiPoker — Poker 5-Card Draw (NIO GUI)");
+        super("KosmiPoker — 5-Card Draw & Texas Hold'em (NIO GUI)");
         this.serverHost = initialHost;
         this.serverPort = initialPort;
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
@@ -192,11 +193,12 @@ public final class PokerGuiFrame extends JFrame {
             }
 
             @Override
-            public void onCreateTable(String name, int players, int ante, int smallBet, int chips, int maxDraw) {
+            public void onCreateTable(
+                    PokerVariant variant, String name, int players, int ante, int smallBet, int chips, int maxDraw) {
                 ensureConnectedAndRun(() -> {
                     try {
-                        networkClient.sendCreate(name, players, ante, smallBet, chips, maxDraw);
-                        logOutgoing("CREATE " + name + " (" + players + " graczy)");
+                        networkClient.sendCreate(variant, name, players, ante, smallBet, chips, maxDraw);
+                        logOutgoing("CREATE " + variant + " " + name + " (" + players + " graczy)");
                     } catch (IOException ex) {
                         handleNetworkFailure("Nie udało się utworzyć stołu: " + ex.getMessage());
                     }
@@ -366,9 +368,13 @@ public final class PokerGuiFrame extends JFrame {
     }
 
     private void refreshTableChrome() {
-        tableIdBadge.setText("STÓŁ " + (state.getGameId() != null ? state.getGameId().toUpperCase() : "-"));
+        tableIdBadge.setText("STÓŁ " + (state.getGameId() != null ? state.getGameId().toUpperCase() : "-")
+                + " • " + PokerLabels.variant(state.getVariant()));
         phaseBadge.setText(PokerLabels.phase(state.getPhase()));
-        stakesBadge.setText("Ante " + state.getAnte() + "  •  Bet " + state.getSmallBet() + "/" + state.getBigBet());
+        stakesBadge.setText(state.getVariant() == PokerVariant.TEXAS_HOLDEM
+                ? "Blinds " + Math.max(1, state.getSmallBet() / 2) + "/" + state.getSmallBet()
+                        + "  •  Bet " + state.getSmallBet() + "/" + state.getBigBet()
+                : "Ante " + state.getAnte() + "  •  Bet " + state.getSmallBet() + "/" + state.getBigBet());
         rebuildActionDock();
         tableCanvas.repaint();
     }

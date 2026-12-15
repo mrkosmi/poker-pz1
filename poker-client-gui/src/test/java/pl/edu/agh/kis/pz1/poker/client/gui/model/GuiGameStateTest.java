@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import pl.edu.agh.kis.pz1.poker.common.protocol.ProtocolCodec;
 import pl.edu.agh.kis.pz1.poker.model.eval.HandCategory;
 import pl.edu.agh.kis.pz1.poker.model.game.GamePhase;
+import pl.edu.agh.kis.pz1.poker.model.game.PokerVariant;
 
 /**
  * Testy jednostkowe modelu stanu {@link GuiGameState} i mapowania etykiet {@link PokerLabels}.
@@ -27,7 +28,7 @@ class GuiGameStateTest {
         assertEquals("p1", state.getMyPlayerId());
 
         state.apply(ProtocolCodec.parse(
-                "g1 - LOBBY PLAYERS=2/2 INITIATOR=p1 ANTE=10 SMALL_BET=10 BIG_BET=20 MIN_CHIPS=130 MAX_DRAW=3 "
+                "g1 - LOBBY VARIANT=FIVE_CARD_DRAW PLAYERS=2/2 INITIATOR=p1 ANTE=10 SMALL_BET=10 BIG_BET=20 MIN_CHIPS=130 MAX_DRAW=3 "
                         + "MEMBERS=p1:Ala:500,p2:Jan:500"));
         assertEquals(GamePhase.LOBBY, state.getPhase());
         assertTrue(state.canStartGame());
@@ -110,5 +111,41 @@ class GuiGameStateTest {
         assertEquals(3, first.maxPlayers());
         assertEquals(20, first.bigBet());
         assertEquals(130, first.minChips());
+    }
+
+    @Test
+    void shouldTrackTexasHoldemBoardBlindsAndBestFiveEvaluation() {
+        GuiGameState state = new GuiGameState();
+        state.apply(ProtocolCodec.parse("g3 p1 WELCOME GAME=g3 PLAYER=p1 CHIPS=1000"));
+        state.apply(ProtocolCodec.parse(
+                "g3 - LOBBY VARIANT=TEXAS_HOLDEM PLAYERS=2/2 INITIATOR=p1 ANTE=0 SMALL_BET=10 BIG_BET=20 MIN_CHIPS=240 MAX_DRAW=0 "
+                        + "MEMBERS=p1:Ala:1000,p2:Jan:1000"));
+        assertEquals(PokerVariant.TEXAS_HOLDEM, state.getVariant());
+        assertEquals("Texas Hold'em", PokerLabels.variant(state.getVariant()));
+
+        state.apply(ProtocolCodec.parse("g3 p1 HAND CARDS=AS,KS"));
+        assertEquals(2, state.getMyHand().size());
+        assertNull(state.getMyHandValue());
+
+        state.apply(ProtocolCodec.parse(
+                "g3 - TURN PLAYER=p1 PHASE=PRE_FLOP POT=15 CURRENT_BET=10 CALL=5 STEP=10 RAISES_LEFT=3"));
+        assertTrue(state.isBettingTurn());
+        assertEquals(995, state.getMyPlayer().chips());
+        assertEquals(990, state.getOpponentsClockwise().getFirst().chips());
+        assertEquals("PRE-FLOP", PokerLabels.phase(state.getPhase()));
+
+        GuiGameState.StateUpdate boardUpd = state.apply(
+                ProtocolCodec.parse("g3 - BOARD PHASE=FLOP CARDS=QS,JS,10S"));
+        assertTrue(boardUpd.handUpdated());
+        assertEquals(3, state.getCommunityCards().size());
+        assertNotNull(state.getMyHandValue());
+        assertEquals(HandCategory.ROYAL_FLUSH, state.getMyHandValue().category());
+        assertEquals("FLOP", PokerLabels.phase(GamePhase.FLOP));
+        assertEquals("TURN", PokerLabels.phase(GamePhase.TURN));
+        assertEquals("RIVER", PokerLabels.phase(GamePhase.RIVER));
+
+        state.apply(ProtocolCodec.parse(
+                "g3 p1 STATE PHASE=TURN TURN=p1 POT=40 CURRENT_BET=0 CALL=0 STEP=20 RAISES_LEFT=3 HAND=AS,KS BOARD=QS,JS,10S,2C PLAYERS=p1:Ala:980:ACTIVE,p2:Jan:980:ACTIVE"));
+        assertEquals(4, state.getCommunityCards().size());
     }
 }

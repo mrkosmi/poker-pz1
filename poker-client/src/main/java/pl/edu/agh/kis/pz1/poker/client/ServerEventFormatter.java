@@ -30,7 +30,7 @@ public final class ServerEventFormatter {
                     + " | żetony: " + p.get("CHIPS");
             case OK -> "[OK] " + p.get("ACTION");
             case ERR -> "[BŁĄD] " + p.get("CODE");
-            case LOBBY -> "[LOBBY " + msg.gameId() + "] Gracze: " + p.get("PLAYERS")
+            case LOBBY -> "[LOBBY " + msg.gameId() + " | " + p.get("VARIANT") + "] Gracze: " + p.get("PLAYERS")
                     + " | inicjator: " + session.formatPlayer(p.get("INITIATOR"))
                     + " | ante=" + p.get("ANTE")
                     + " smallBet=" + p.get("SMALL_BET")
@@ -40,6 +40,8 @@ public final class ServerEventFormatter {
             case GAMES -> "[STOŁY] " + formatOpenLobbies(p.get("LOBBIES"));
             case HAND -> "[RĘKA " + session.formatPlayer(msg.playerId()) + "] "
                     + formatCards(p.get("CARDS"), true);
+            case BOARD -> "[STÓŁ " + msg.gameId() + " | " + p.get("PHASE") + "] "
+                    + formatCards(p.get("CARDS"), false);
             case TURN -> "[TURA " + msg.gameId() + "] " + p.get("PHASE")
                     + " | ruch: " + session.formatPlayer(p.get("PLAYER"))
                     + " | pula: " + p.get("POT")
@@ -59,6 +61,7 @@ public final class ServerEventFormatter {
                     + " | pula: " + p.get("POT")
                     + " | CALL=" + p.get("CALL")
                     + " | ręka: " + formatCards(p.get("HAND"), true)
+                    + formatBoardPart(p.get("BOARD"))
                     + " | gracze: " + formatStatePlayers(p.get("PLAYERS"));
             case SHOWDOWN -> "[SHOWDOWN " + msg.gameId() + "] " + session.formatPlayer(p.get("PLAYER"))
                     + ": " + formatCards(p.get("CARDS"), false) + " -> " + p.get("CATEGORY");
@@ -111,6 +114,13 @@ public final class ServerEventFormatter {
                     return parts.length == 2 ? session.formatPlayer(parts[0]) + ": " + parts[1] : entry;
                 })
                 .collect(Collectors.joining(", "));
+    }
+
+    private static String formatBoardPart(String boardCsv) {
+        if (boardCsv == null || ProtocolCodec.ABSENT_TOKEN.equals(boardCsv)) {
+            return "";
+        }
+        return " | stół: " + formatCards(boardCsv, false);
     }
 
     private static String formatCards(String cardsCsv, boolean withIndices) {

@@ -37,6 +37,7 @@ class ProtocolCodecTest {
         List<String> validLines = List.of(
                 // Klient -> Serwer (wszystkie 13 typów)
                 "- - CREATE NAME=Łukasz PLAYERS=3 ANTE=10 SMALL_BET=20 CHIPS=500 MAX_DRAW=5",
+                "- - CREATE NAME=Ala VARIANT=TEXAS_HOLDEM PLAYERS=2 SMALL_BET=10 CHIPS=400",
                 "- - LIST",
                 "g1 - JOIN NAME=Żaneta CHIPS=300",
                 "g1 p1 START",
@@ -52,20 +53,21 @@ class ProtocolCodecTest {
                 "- - QUIT",
                 "g1 p2 QUIT",
 
-                // Serwer -> Klient (wszystkie 12 typów)
+                // Serwer -> Klient (wszystkie 13 typów)
                 "g1 p1 WELCOME GAME=g1 PLAYER=p1 CHIPS=500",
                 "- - OK ACTION=QUIT",
                 "g1 p1 OK ACTION=START",
                 "- - ERR CODE=SYNTAX_ERROR",
                 "g1 p2 ERR CODE=OUT_OF_TURN",
-                "g1 - LOBBY PLAYERS=2/3 INITIATOR=p1 ANTE=10 SMALL_BET=10 BIG_BET=20 MIN_CHIPS=130 MAX_DRAW=5 MEMBERS=p1:Ala:500,p2:Jan:500",
+                "g1 - LOBBY VARIANT=FIVE_CARD_DRAW PLAYERS=2/3 INITIATOR=p1 ANTE=10 SMALL_BET=10 BIG_BET=20 MIN_CHIPS=130 MAX_DRAW=5 MEMBERS=p1:Ala:500,p2:Jan:500",
                 "- - GAMES LOBBIES=-",
                 "- - GAMES LOBBIES=g1:Ala:1/3:10:10:130:5,g2:Jan:2/4:20:20:260:3",
                 "g1 p2 HAND CARDS=AS,TD,7H,7C,2S",
+                "g1 - BOARD PHASE=FLOP CARDS=AS,KH,7D",
                 "g1 - TURN PLAYER=p1 PHASE=BET1 POT=30 CURRENT_BET=0 CALL=0 STEP=10 RAISES_LEFT=3",
                 "g1 - MOVE PLAYER=p1 ACTION=BET POT=40 CHIPS=480 CURRENT_BET=10",
                 "g1 - DRAW_DONE PLAYER=p1 COUNT=2",
-                "g1 p2 STATE PHASE=BET1 TURN=p1 POT=40 CURRENT_BET=10 CALL=10 STEP=10 RAISES_LEFT=3 HAND=AS,TD,7H,7C,2S PLAYERS=p1:Ala:480:ACTIVE,p2:Jan:490:ACTIVE",
+                "g1 p2 STATE PHASE=BET1 TURN=p1 POT=40 CURRENT_BET=10 CALL=10 STEP=10 RAISES_LEFT=3 HAND=AS,TD,7H,7C,2S BOARD=- PLAYERS=p1:Ala:480:ACTIVE,p2:Jan:490:ACTIVE",
                 "g1 - SHOWDOWN PLAYER=p2 CARDS=AH,KH,QH,7H,9H CATEGORY=FLUSH",
                 "g1 - END REASON=SHOWDOWN PAYOUTS=p2:180 CHIPS=p1:910,p2:1090"
         );
@@ -161,6 +163,8 @@ class ProtocolCodecTest {
                 assertProtocolError(() -> ProtocolCodec.parse("g1 p1 DRAW CARDS=0,,2")));
         assertEquals(ErrorCode.INVALID_PARAM_VALUE,
                 assertProtocolError(() -> ProtocolCodec.parse("g1 p1 DRAW CARDS=,1")));
+        assertEquals(ErrorCode.INVALID_PARAM_VALUE,
+                assertProtocolError(() -> ProtocolCodec.parse("- - CREATE NAME=Ala VARIANT=OMAHA")));
     }
 
     @Test

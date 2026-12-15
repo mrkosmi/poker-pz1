@@ -12,11 +12,12 @@ import pl.edu.agh.kis.pz1.poker.model.card.Rank;
 import pl.edu.agh.kis.pz1.poker.model.card.Suit;
 
 /**
- * Bezstanowy ewaluator pięciokartowych układów pokerowych dla 5-Card Draw.
+ * Bezstanowy ewaluator układów pokerowych dla 5-Card Draw (dokładnie 5 kart) oraz
+ * Texas Hold'em (wybór najsilniejszej 5-kartowej kombinacji spośród 5–7 kart).
  *
  * <p>Kontrakt zasad:
  * <ul>
- *   <li>As pełni rolę karty wysokiej (m.in. {@code A-K-Q-J-T}) oraz niskiej w stricie {@code A-2-3-4-5}
+ *   <li>As pełni rolę karty wysokiej (m.in. {@code A-K-Q-J-10}) oraz niskiej w stricie {@code A-2-3-4-5}
  *       (najniższy możliwy strit, o najwyższej karcie {@link Rank#FIVE}).</li>
  *   <li>Sekwencje zawijane (np. {@code Q-K-A-2-3}) nie są stritem.</li>
  *   <li>Kolory nie rozstrzygają remisów między równorzędnymi układami.</li>
@@ -25,10 +26,46 @@ import pl.edu.agh.kis.pz1.poker.model.card.Suit;
 public final class HandEvaluator {
 
     private static final int HAND_SIZE = 5;
+    private static final int MAX_HOLDEM_CARDS = 7;
     private static final List<Rank> WHEEL_RANKS =
             List.of(Rank.ACE, Rank.FIVE, Rank.FOUR, Rank.THREE, Rank.TWO);
 
     private HandEvaluator() {
+    }
+
+    /**
+     * Wybiera najsilniejszy pięciokartowy układ spośród 5, 6 lub 7 unikatowych kart
+     * (w Texas Hold'em: 2 karty własne + 5 kart wspólnych = 21 kombinacji).
+     *
+     * @param cards lista od 5 do 7 unikatowych kart
+     * @return najwyższa {@link HandValue} spośród wszystkich pięciokartowych podzbiorów
+     * @throws IllegalArgumentException gdy lista jest {@code null}, poza zakresem 5..7, zawiera {@code null} lub duplikaty
+     */
+    public static HandValue evaluateBestFive(List<Card> cards) {
+        validateCardPool(cards, HAND_SIZE, MAX_HOLDEM_CARDS);
+        if (cards.size() == HAND_SIZE) {
+            return evaluate(cards);
+        }
+        return findBestCombination(cards, 0, new ArrayList<>(HAND_SIZE), null);
+    }
+
+    private static HandValue findBestCombination(
+            List<Card> cards,
+            int startIndex,
+            List<Card> chosen,
+            HandValue currentBest) {
+        if (chosen.size() == HAND_SIZE) {
+            HandValue candidate = evaluate(chosen);
+            return (currentBest == null || candidate.compareTo(currentBest) > 0) ? candidate : currentBest;
+        }
+        HandValue best = currentBest;
+        int remainingNeeded = HAND_SIZE - chosen.size();
+        for (int i = startIndex; i <= cards.size() - remainingNeeded; i++) {
+            chosen.add(cards.get(i));
+            best = findBestCombination(cards, i + 1, chosen, best);
+            chosen.remove(chosen.size() - 1);
+        }
+        return best;
     }
 
     /**
@@ -87,10 +124,15 @@ public final class HandEvaluator {
     }
 
     private static void validateHand(List<Card> cards) {
-        if (cards == null || cards.size() != HAND_SIZE) {
-            throw new IllegalArgumentException("Ręka pokerowa musi składać się dokładnie z 5 kart");
+        validateCardPool(cards, HAND_SIZE, HAND_SIZE);
+    }
+
+    private static void validateCardPool(List<Card> cards, int minSize, int maxSize) {
+        if (cards == null || cards.size() < minSize || cards.size() > maxSize) {
+            throw new IllegalArgumentException(
+                    "Oczekiwano od " + minSize + " do " + maxSize + " kart do oceny układu");
         }
-        Set<Card> unique = new HashSet<>(HAND_SIZE);
+        Set<Card> unique = new HashSet<>(cards.size());
         for (Card card : cards) {
             if (card == null) {
                 throw new IllegalArgumentException("Ręka nie może zawierać karty null");

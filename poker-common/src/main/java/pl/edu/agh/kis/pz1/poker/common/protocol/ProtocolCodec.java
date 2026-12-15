@@ -22,6 +22,7 @@ public final class ProtocolCodec {
     public static final String ABSENT_TOKEN = "-";
 
     private static final Pattern VALID_ID_PATTERN = Pattern.compile("[A-Za-z0-9][A-Za-z0-9_-]{0,31}");
+    private static final Set<String> VALID_VARIANTS = Set.of("FIVE_CARD_DRAW", "TEXAS_HOLDEM");
 
     private static final Map<MessageType, Set<String>> INTEGER_PARAMS = Map.ofEntries(
             Map.entry(MessageType.CREATE, Set.of("PLAYERS", "ANTE", "SMALL_BET", "CHIPS", "MAX_DRAW")),
@@ -199,6 +200,11 @@ public final class ProtocolCodec {
         if (name != null && containsForbiddenNameSeparator(name)) {
             throw new ProtocolException(ErrorCode.INVALID_PARAM_VALUE,
                     "Parametr NAME nie może zawierać separatorów ':', ',' ani '=': " + name);
+        }
+        String variant = message.getParam("VARIANT");
+        if (variant != null && !VALID_VARIANTS.contains(variant)) {
+            throw new ProtocolException(ErrorCode.INVALID_PARAM_VALUE,
+                    "Nieznany wariant pokera: " + variant);
         }
     }
 

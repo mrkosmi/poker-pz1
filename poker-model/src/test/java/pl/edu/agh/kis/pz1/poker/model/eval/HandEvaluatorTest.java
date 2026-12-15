@@ -129,6 +129,36 @@ class HandEvaluatorTest {
                 () -> HandEvaluator.evaluate(hand("AS", "KH", "QD", "JC", "TS", "9H")));
         assertThrows(IllegalArgumentException.class, () -> HandEvaluator.evaluate(withNull));
         assertThrows(IllegalArgumentException.class,
-                () -> HandEvaluator.evaluate(hand("AS", "AS", "QD", "JC", "TS")));
+                () -> HandEvaluator.evaluate(hand("AS", "AS", "QD", "JC", "10S")));
+    }
+
+    @Test
+    void evaluateBestFiveSelectsStrongestFiveFromSevenCards() {
+        // 2 własne (AH, KH) + 5 wspólnych (QH, JH, 10H, 2C, 2D) -> Royal Flush zamiast pary dwójek
+        HandValue royal = HandEvaluator.evaluateBestFive(
+                hand("AH", "KH", "QH", "JH", "10H", "2C", "2D"));
+        assertEquals(HandCategory.ROYAL_FLUSH, royal.category());
+
+        // 1 własna (AS) + 4 wspólne (2D, 3H, 4S, 5C, KC, KD) -> strit A-2-3-4-5 bije parę króli
+        HandValue wheel = HandEvaluator.evaluateBestFive(
+                hand("AS", "7C", "2D", "3H", "4S", "5C", "KD"));
+        assertEquals(HandCategory.STRAIGHT, wheel.category());
+        assertEquals(List.of(Rank.FIVE), wheel.tieBreakers());
+
+        // 0 własnych ("gra ze stołu"): obie ręce dzielą ten sam strit na stole -> remis
+        List<Card> board = hand("5C", "6D", "7H", "8S", "9C");
+        List<Card> p1 = new ArrayList<>(hand("2C", "3D"));
+        p1.addAll(board);
+        List<Card> p2 = new ArrayList<>(hand("2S", "4H"));
+        p2.addAll(board);
+        assertEquals(0, HandEvaluator.evaluateBestFive(p1).compareTo(HandEvaluator.evaluateBestFive(p2)));
+
+        // Delegacja dla dokładnie 5 kart i walidacja rozmiaru 5..7
+        assertEquals(HandCategory.ONE_PAIR,
+                HandEvaluator.evaluateBestFive(hand("AC", "AD", "5H", "7S", "9C")).category());
+        assertThrows(IllegalArgumentException.class,
+                () -> HandEvaluator.evaluateBestFive(hand("AS", "KH", "QD", "JC")));
+        assertThrows(IllegalArgumentException.class,
+                () -> HandEvaluator.evaluateBestFive(hand("2C", "3C", "4C", "5C", "6C", "7C", "8C", "9C")));
     }
 }

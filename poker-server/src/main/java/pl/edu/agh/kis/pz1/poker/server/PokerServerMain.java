@@ -1,10 +1,11 @@
 package pl.edu.agh.kis.pz1.poker.server;
 
 import java.io.IOException;
+import pl.edu.agh.kis.pz1.poker.model.game.PokerVariant;
 
 /**
  * Punkt wejścia konsolowego serwera pokera.
- * Obsługuje parametry uruchomienia: {@code --host}, {@code --port}, {@code --players},
+ * Obsługuje parametry uruchomienia: {@code --host}, {@code --port}, {@code --variant}, {@code --players},
  * {@code --ante}, {@code --small-bet}, {@code --chips}, {@code --max-draw}.
  */
 public final class PokerServerMain {
@@ -24,8 +25,8 @@ public final class PokerServerMain {
         } catch (RuntimeException ex) {
             System.err.println("Błędne parametry uruchomienia: " + ex.getMessage());
             System.err.println("Użycie: java -jar poker-server-...jar "
-                    + "[--host 0.0.0.0] [--port 8080] [--players 3] "
-                    + "[--ante 10] [--small-bet 10] [--chips 1000] [--max-draw 5]");
+                    + "[--host 0.0.0.0] [--port 8080] [--variant FIVE_CARD_DRAW|TEXAS_HOLDEM] "
+                    + "[--players 3] [--ante 10] [--small-bet 10] [--chips 1000] [--max-draw 5]");
             return;
         }
 
@@ -34,7 +35,8 @@ public final class PokerServerMain {
         try {
             server.start();
             System.out.println("Serwer pokera nasłuchuje na " + config.host() + ":" + server.getBoundPort()
-                    + " (domyślna liczba graczy: " + config.defaultPlayers()
+                    + " (wariant: " + config.defaultVariant()
+                    + ", domyślna liczba graczy: " + config.defaultPlayers()
                     + ", ante: " + config.defaultAnte()
                     + ", smallBet: " + config.defaultSmallBet()
                     + ", chips: " + config.defaultChips() + ")");
@@ -50,11 +52,12 @@ public final class PokerServerMain {
     private static ServerConfig parseArgs(String[] args) {
         String host = ServerConfig.DEFAULT_HOST;
         int port = ServerConfig.DEFAULT_PORT;
+        PokerVariant variant = ServerConfig.DEFAULT_VARIANT;
         int players = ServerConfig.DEFAULT_PLAYERS;
-        int ante = ServerConfig.DEFAULT_ANTE;
+        Integer ante = null;
         int smallBet = ServerConfig.DEFAULT_SMALL_BET;
         int chips = ServerConfig.DEFAULT_CHIPS;
-        int maxDraw = ServerConfig.DEFAULT_MAX_DRAW;
+        Integer maxDraw = null;
 
         for (int i = 0; i < args.length; i++) {
             String flag = args[i];
@@ -65,6 +68,7 @@ public final class PokerServerMain {
             switch (flag) {
                 case "--host" -> host = value;
                 case "--port" -> port = Integer.parseInt(value);
+                case "--variant" -> variant = PokerVariant.fromToken(value);
                 case "--players" -> players = Integer.parseInt(value);
                 case "--ante" -> ante = Integer.parseInt(value);
                 case "--small-bet" -> smallBet = Integer.parseInt(value);
@@ -73,6 +77,9 @@ public final class PokerServerMain {
                 default -> throw new IllegalArgumentException("Nieznany parametr: " + flag);
             }
         }
-        return new ServerConfig(host, port, players, ante, smallBet, chips, maxDraw);
+        int resolvedAnte = ante != null ? ante : (variant == PokerVariant.TEXAS_HOLDEM ? 0 : ServerConfig.DEFAULT_ANTE);
+        int resolvedMaxDraw = maxDraw != null ? maxDraw
+                : (variant == PokerVariant.TEXAS_HOLDEM ? 0 : ServerConfig.DEFAULT_MAX_DRAW);
+        return new ServerConfig(host, port, variant, players, resolvedAnte, smallBet, chips, resolvedMaxDraw);
     }
 }

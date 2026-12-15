@@ -1,15 +1,16 @@
-# Reguły gry — 5-Card Draw (Fixed-Limit)
+# Reguły gry — 5-Card Draw oraz Texas Hold'em (Fixed-Limit)
 
-Dokument określa jednoznaczny kontrakt reguł realizowanych przez silnik `poker-model` oraz serwer `poker-server`.
+Dokument określa jednoznaczny kontrakt reguł realizowanych przez silnik `poker-model` (polimorficzne warianty za wspólnym interfejsem `PokerGame`) oraz serwer `poker-server`.
 
 ## 1. Źródła zasad i uzgodnione założenia
 
-Implementacja opiera się na klasycznych zasadach pokera pięciokartowego dobieranego w wariancie **Fixed-Limit** (*5-Card Draw Fixed-Limit*):
-- https://pl.wikipedia.org/wiki/Poker_pi%C4%99ciokartowy_dobierany
-- https://pokerqz.com/pl/tools/glossary/fixed-limit
+Implementacja obsługuje dwa klasyczne warianty pokera w strukturze **Fixed-Limit**:
+- **5-Card Draw Fixed-Limit** (`FIVE_CARD_DRAW`): https://pl.wikipedia.org/wiki/Poker_pi%C4%99ciokartowy_dobierany
+- **Texas Hold'em Fixed-Limit** (`TEXAS_HOLDEM`): https://pl.wikipedia.org/wiki/Texas_Hold%E2%80%99em
+- Zasady licytacji *Fixed-Limit*: https://pokerqz.com/pl/tools/glossary/fixed-limit
 
 **Uzgodnione z prowadzącym założenie upraszczające:**
-Zastosowano wariant *Fixed-Limit* z wymogiem minimalnej liczby żetonów zadeklarowanych przez gracza równej maksymalnemu możliwemu kosztowi całego rozdania (`minRequiredChips`). Gwarantuje to, że każdy gracz ma pokrycie na pełny przebieg obu rund licytacji, dzięki czemu w grze nie występują *all-in* ani pule boczne.
+Zastosowano wariant *Fixed-Limit* z wymogiem minimalnej liczby żetonów zadeklarowanych przez gracza równej maksymalnemu możliwemu kosztowi całego rozdania (`minRequiredChips`). Gwarantuje to, że każdy gracz ma pokrycie na pełny przebieg wszystkich rund licytacji, dzięki czemu w grze nie występują *all-in* ani pule boczne.
 
 ## 2. Talia i karty
 
@@ -85,5 +86,25 @@ Rozpoznawane jest 10 standardowych kategorii układów (od najsłabszego do najs
 ## 8. Polityka opuszczenia i rozłączenia (`LEAVE`, `QUIT`, utrata połączenia)
 
 - W fazie `LOBBY`: gracz jest usuwany z pokoju; jeśli wyszedł inicjator pokoju, rolę przejmuje kolejny gracz (puste lobby jest usuwane).
-- W aktywnym rozdaniu (`BET1`, `DRAW`, `BET2`): gracz otrzymuje automatyczny `FOLD`. Jeśli pozostał jeden aktywny gracz, wygrywa całą pulę bez `SHOWDOWN` i rozdanie kończy się w `END`; w przeciwnym razie, jeśli rozłączony gracz miał turę, tura przechodzi na kolejnego gracza lub do następnej fazy.
+- W aktywnym rozdaniu (`BET1`, `DRAW`, `BET2` lub `PRE_FLOP`, `FLOP`, `TURN`, `RIVER`): gracz otrzymuje automatyczny `FOLD`. Jeśli pozostał jeden aktywny gracz, wygrywa całą pulę bez `SHOWDOWN` i rozdanie kończy się w `END`; w przeciwnym razie, jeśli rozłączony gracz miał turę, tura przechodzi na kolejnego gracza lub do następnej fazy (w Texas Hold'em z ewentualnym wyłożeniem kolejnej karty wspólnej).
 - W fazie `END`: rozłączenie nie modyfikuje wyniku zakończonego rozdania.
+
+## 9. Wariant Texas Hold'em (Fixed-Limit)
+
+- **Karty i fazy:** każdy gracz otrzymuje **2 prywatne karty własne** (*hole cards*), a na stół trafia do **5 kart wspólnych** (*community cards*):
+  ```text
+  LOBBY --(START: SB/BB + 2 karty własne)--> PRE_FLOP --(3 karty)--> FLOP --(1 karta)--> TURN --(1 karta)--> RIVER --(showdown 5 z 7 + payout)--> END
+  ```
+- **Brak wymiany kart:** w wariancie `TEXAS_HOLDEM` nie istnieje faza `DRAW` (`maxDraw = 0`, wywołanie `DRAW` zwraca `INVALID_PHASE`).
+- **Blindy i kolejność akcji:**
+  - Przy `START` gracz na miejscu `0` wpłaca **Small Blind** (`max(1, smallBet / 2)`), a gracz na miejscu `1` wpłaca **Big Blind** (`smallBet`). Obie wpłaty liczą się do zakładu w rundzie `PRE_FLOP` (`currentBet = bigBlind`, `raisesInRound = 0`).
+  - W `PRE_FLOP` jako pierwszy działa gracz pod indeksem `2 % liczbaGraczy` (dla 2 graczy: miejsce `0` / SB; dla 3–4 graczy: miejsce `2` / UTG), dzięki czemu Big Blind zachowuje opcję `CHECK` lub `RAISE`, jeśli wszyscy wyrównali do BB.
+  - W rundach `FLOP`, `TURN` i `RIVER` licytacja startuje od `currentBet = 0` i pierwszego niepasującego gracza od miejsca `0`.
+- **Stawki i minimalne żetony:**
+  - Stały krok licytacji wynosi `smallBet` w `PRE_FLOP` i `FLOP` oraz `bigBet = 2 * smallBet` w `TURN` i `RIVER` (limit 3 podbić w każdej z 4 rund).
+  - Domyślne `ante = 0` (dopuszczalne `ante >= 0`). Minimalna liczba żetonów na wejście pokrywa wszystkie 4 rundy × 4 kroki stawki:
+    ```text
+    minRequiredChips = ante + 4 * smallBet + 4 * smallBet + 4 * bigBet + 4 * bigBet = ante + 24 * smallBet
+    ```
+    *(np. dla `smallBet = 10, ante = 0` minimum wynosi `240` żetonów).*
+- **Showdown:** każdy niepasujący gracz oceniany jest według **najlepszej 5-kartowej kombinacji spośród 7 dostępnych kart** (2 własne + 5 wspólnych) metodą `HandEvaluator.evaluateBestFive(...)`. Pozostałe zasady (kategorie, rola asa, podział puli z odd-chip, niezmiennik żetonów, wygrana przez pas bez `SHOWDOWN`) są identyczne jak w 5-Card Draw.

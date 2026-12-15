@@ -54,7 +54,7 @@ class PokerGameFlowTest {
         assertEquals(40, config.bigBet());
         assertEquals(250, config.minRequiredChips());
 
-        PokerGame game = new PokerGame(config, deck);
+        PokerGame game = PokerGameFactory.create(config, deck);
         game.addPlayer("p1", "Ala");
         game.addPlayer("p2", "Jan");
 
@@ -142,7 +142,7 @@ class PokerGameFlowTest {
         GameConfig config = GameConfig.standard(2, 10, 1000);
         assertEquals(130, config.minRequiredChips());
 
-        PokerGame game = new PokerGame(config, deck);
+        PokerGame game = PokerGameFactory.create(config, deck);
         game.addPlayer("p1", "Ala", config.minRequiredChips());
         game.addPlayer("p2", "Jan", config.minRequiredChips());
         game.start("p1");
@@ -187,7 +187,7 @@ class PokerGameFlowTest {
 
     @Test
     void foldingFinishesImmediatelyWithoutShowdownAndDoesNotRevealWinnerCards() {
-        PokerGame game = new PokerGame(GameConfig.standard(3, 10, 500), fixedDeck());
+        PokerGame game = PokerGameFactory.create(GameConfig.standard(3, 10, 500), fixedDeck());
         game.addPlayer("p1", "Ala");
         game.addPlayer("p2", "Jan");
         game.addPlayer("p3", "Ola");
@@ -221,7 +221,7 @@ class PokerGameFlowTest {
                 "5S", "6H", "7D", "8C", "9S",   // p2
                 "2C", "2D", "3H", "4S", "KC"    // p3
         );
-        PokerGame game = new PokerGame(GameConfig.standard(3, 5, 10, 200), deck);
+        PokerGame game = PokerGameFactory.create(GameConfig.standard(3, 5, 10, 200), deck);
         game.addPlayer("p1", "Ala");
         game.addPlayer("p2", "Jan");
         game.addPlayer("p3", "Ola");
@@ -254,7 +254,7 @@ class PokerGameFlowTest {
 
     @Test
     void fourPlayerHandAndDisconnectPolicyInLobbyAndActiveHand() {
-        PokerGame lobbyGame = new PokerGame(GameConfig.standard(3, 10, 500), fixedDeck());
+        PokerGame lobbyGame = PokerGameFactory.create(GameConfig.standard(3, 10, 500), fixedDeck());
         lobbyGame.addPlayer("p1", "Ala");
         lobbyGame.addPlayer("p2", "Jan");
         lobbyGame.addPlayer("p3", "Ola");
@@ -268,7 +268,7 @@ class PokerGameFlowTest {
         assertTrue(lobbyGame.getPlayers().isEmpty());
 
         // Gra 4-osobowa z rozłączeniami w turze i poza turą (BET1 oraz DRAW)
-        PokerGame game = new PokerGame(GameConfig.standard(4, 10, 500));
+        PokerGame game = PokerGameFactory.create(GameConfig.standard(4, 10, 500));
         game.addPlayer("p1", "Ala");
         game.addPlayer("p2", "Jan");
         game.addPlayer("p3", "Ola");
@@ -307,7 +307,7 @@ class PokerGameFlowTest {
 
     @Test
     void disconnectOnTurnDuringDrawWithThreeActivePlayersAdvancesTurn() {
-        PokerGame game = new PokerGame(GameConfig.standard(3, 10, 500), fixedDeck());
+        PokerGame game = PokerGameFactory.create(GameConfig.standard(3, 10, 500), fixedDeck());
         game.addPlayer("p1", "Ala");
         game.addPlayer("p2", "Jan");
         game.addPlayer("p3", "Ola");

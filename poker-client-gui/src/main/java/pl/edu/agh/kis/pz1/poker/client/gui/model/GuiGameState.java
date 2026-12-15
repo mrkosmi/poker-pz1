@@ -15,6 +15,7 @@ import pl.edu.agh.kis.pz1.poker.model.eval.HandCategory;
 import pl.edu.agh.kis.pz1.poker.model.eval.HandEvaluator;
 import pl.edu.agh.kis.pz1.poker.model.eval.HandValue;
 import pl.edu.agh.kis.pz1.poker.model.game.GamePhase;
+import pl.edu.agh.kis.pz1.poker.model.game.PokerVariant;
 
 /**
  * Centralny model stanu klienta GUI aktualizowany deterministycznie na podstawie komunikatów
@@ -55,6 +56,7 @@ public final class GuiGameState {
 
     private String gameId;
     private String myPlayerId;
+    private PokerVariant variant = PokerVariant.FIVE_CARD_DRAW;
     private GamePhase phase;
     private int expectedPlayers = 3;
     private String initiatorId;
@@ -74,6 +76,7 @@ public final class GuiGameState {
 
     private final Map<String, PlayerView> players = new LinkedHashMap<>();
     private final List<Card> myHand = new ArrayList<>();
+    private final List<Card> communityCards = new ArrayList<>();
     private HandValue myHandValue;
     private final Set<Integer> selectedDrawIndices = new LinkedHashSet<>();
     private final List<ActivityEntry> activityLog = new ArrayList<>();
@@ -97,6 +100,7 @@ public final class GuiGameState {
             case LOBBY -> handleLobby(msg);
             case GAMES -> handleGames(msg);
             case HAND -> handleHand(msg);
+            case BOARD -> handleBoard(msg);
             case TURN -> handleTurn(msg);
             case MOVE -> handleMove(msg);
             case DRAW_DONE -> handleDrawDone(msg);
@@ -115,6 +119,7 @@ public final class GuiGameState {
     public void resetTable() {
         this.gameId = null;
         this.myPlayerId = null;
+        this.variant = PokerVariant.FIVE_CARD_DRAW;
         this.phase = null;
         this.initiatorId = null;
         this.currentTurnPlayerId = null;
@@ -126,6 +131,7 @@ public final class GuiGameState {
         this.endReason = null;
         this.players.clear();
         this.myHand.clear();
+        this.communityCards.clear();
         this.myHandValue = null;
         this.selectedDrawIndices.clear();
     }
@@ -276,10 +282,25 @@ public final class GuiGameState {
     /**
      * Zwraca, czy trwa faza licytacji i tura należy do lokalnego gracza.
      *
-     * @return {@code true} w {@code BET1} lub {@code BET2} podczas własnej tury
+     * @return {@code true} w fazie licytacji podczas własnej tury
      */
     public boolean isBettingTurn() {
-        return isMyTurn() && (phase == GamePhase.BET1 || phase == GamePhase.BET2);
+        return isMyTurn() && isBettingPhase(phase);
+    }
+
+    /**
+     * Sprawdza, czy podana faza jest rundą licytacji (dla 5-Card Draw lub Texas Hold'em).
+     *
+     * @param p faza gry
+     * @return {@code true} dla rund licytacji
+     */
+    public static boolean isBettingPhase(GamePhase p) {
+        return p == GamePhase.BET1
+                || p == GamePhase.BET2
+                || p == GamePhase.PRE_FLOP
+                || p == GamePhase.FLOP
+                || p == GamePhase.TURN
+                || p == GamePhase.RIVER;
     }
 
     /**
@@ -338,6 +359,11 @@ public final class GuiGameState {
     /** @return identyfikator lokalnego gracza lub {@code null} */
     public String getMyPlayerId() {
         return myPlayerId;
+    }
+
+    /** @return wariant pokera bieżącego stołu */
+    public PokerVariant getVariant() {
+        return variant;
     }
 
     /** @return aktualna faza gry lub {@code null} */
@@ -425,6 +451,11 @@ public final class GuiGameState {
         return List.copyOf(myHand);
     }
 
+    /** @return niemodyfikowalna lista kart wspólnych na stole (Texas Hold'em) */
+    public List<Card> getCommunityCards() {
+        return List.copyOf(communityCards);
+    }
+
     /** @return aktualnie obliczona wartość ręki lokalnego gracza lub {@code null} */
     public HandValue getMyHandValue() {
         return myHandValue;
@@ -468,6 +499,7 @@ public final class GuiGameState {
 
     private StateUpdate handleLobby(ProtocolMessage msg) {
         this.phase = GamePhase.LOBBY;
+        this.variant = parseVariant(msg.getParam("VARIANT"), variant);
         this.initiatorId = msg.getParam("INITIATOR");
         this.ante = parseIntSafe(msg.getParam("ANTE"), ante);
         this.smallBet = parseIntSafe(msg.getParam("SMALL_BET"), smallBet);
@@ -509,7 +541,7 @@ public final class GuiGameState {
         List<Card> parsed = parseCards(msg.getParam("CARDS"));
         myHand.clear();
         myHand.addAll(parsed);
-        myHandValue = myHand.size() == 5 ? HandEvaluator.evaluate(myHand) : null;
+        recomputeMyHandValue();
         selectedDrawIndices.clear();
 
         String categoryText = myHandValue != null
@@ -518,7 +550,21 @@ public final class GuiGameState {
         ActivityEntry entry = appendActivity(
                 ActivityEntry.Category.INFO,
                 "TWOJE KARTY",
-                "Otrzymano 5 kart" + categoryText);
+                "Otrzymano " + myHand.size() + " kart" + categoryText);
+        return new StateUpdate(true, false, false, false, false, null, false, entry);
+    }
+
+    private StateUpdate handleBoard(ProtocolMessage msg) {
+        this.phase = parsePhase(msg.getParam("PHASE"), phase);
+        List<Card> parsed = parseCards(msg.getParam("CARDS"));
+        communityCards.clear();
+        communityCards.addAll(parsed);
+        recomputeMyHandValue();
+
+        ActivityEntry entry = appendActivity(
+                ActivityEntry.Category.INFO,
+                PokerLabels.phase(phase),
+                "Karty na stole: " + msg.getParam("CARDS"));
         return new StateUpdate(true, false, false, false, false, null, false, entry);
     }
 
@@ -542,10 +588,21 @@ public final class GuiGameState {
         this.raisesLeft = parseIntSafe(msg.getParam("RAISES_LEFT"), raisesLeft);
 
         if (previousPhase == GamePhase.LOBBY && nextPhase == GamePhase.BET1) {
-            // Na starcie rozdania serwer pobiera ante od każdego gracza przy stole
+            // Na starcie rozdania 5-Card Draw serwer pobiera ante od każdego gracza przy stole
             for (Map.Entry<String, PlayerView> e : new ArrayList<>(players.entrySet())) {
                 PlayerView pv = e.getValue();
                 players.put(e.getKey(), pv.withChips(Math.max(0, pv.chips() - ante)));
+            }
+        } else if (previousPhase == GamePhase.LOBBY && nextPhase == GamePhase.PRE_FLOP) {
+            // Na starcie rozdania Texas Hold'em serwer pobiera ewentualne ante oraz Small/Big Blind
+            int sb = Math.max(1, smallBet / 2);
+            int bb = smallBet;
+            int idx = 0;
+            for (Map.Entry<String, PlayerView> e : new ArrayList<>(players.entrySet())) {
+                int deduction = ante + (idx == 0 ? sb : (idx == 1 ? bb : 0));
+                PlayerView pv = e.getValue();
+                players.put(e.getKey(), pv.withChips(Math.max(0, pv.chips() - deduction)));
+                idx++;
             }
         }
         if (previousPhase != nextPhase) {
@@ -621,10 +678,19 @@ public final class GuiGameState {
             if (!parsed.equals(myHand)) {
                 myHand.clear();
                 myHand.addAll(parsed);
-                myHandValue = myHand.size() == 5 ? HandEvaluator.evaluate(myHand) : null;
                 handUpdated = true;
             }
         }
+        String boardParam = msg.getParam("BOARD");
+        if (boardParam != null) {
+            List<Card> parsedBoard = parseCards(boardParam);
+            if (!parsedBoard.equals(communityCards)) {
+                communityCards.clear();
+                communityCards.addAll(parsedBoard);
+                handUpdated = true;
+            }
+        }
+        recomputeMyHandValue();
 
         String playersCsv = msg.getParam("PLAYERS");
         if (playersCsv != null && !playersCsv.isBlank()) {
@@ -765,6 +831,29 @@ public final class GuiGameState {
             }
         }
         return map;
+    }
+
+    private void recomputeMyHandValue() {
+        int total = myHand.size() + communityCards.size();
+        if (total < 5 || total > 7) {
+            myHandValue = null;
+            return;
+        }
+        List<Card> combined = new ArrayList<>(total);
+        combined.addAll(myHand);
+        combined.addAll(communityCards);
+        myHandValue = HandEvaluator.evaluateBestFive(combined);
+    }
+
+    private static PokerVariant parseVariant(String value, PokerVariant fallback) {
+        if (value == null) {
+            return fallback;
+        }
+        try {
+            return PokerVariant.fromToken(value);
+        } catch (RuntimeException ex) {
+            return fallback;
+        }
     }
 
     private static GamePhase parsePhase(String value, GamePhase fallback) {

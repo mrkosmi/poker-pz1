@@ -29,6 +29,7 @@ import pl.edu.agh.kis.pz1.poker.client.gui.theme.PokerTheme;
 import pl.edu.agh.kis.pz1.poker.model.card.Card;
 import pl.edu.agh.kis.pz1.poker.model.eval.HandValue;
 import pl.edu.agh.kis.pz1.poker.model.game.GamePhase;
+import pl.edu.agh.kis.pz1.poker.model.game.PokerVariant;
 
 /**
  * Główna scena stołu pokerowego renderowana w 60 FPS za pomocą Java2D:
@@ -276,8 +277,11 @@ public final class PokerTableCanvas extends JPanel {
             return;
         }
 
-        // Aktywna gra: stos żetonów puli + licznik puli + informacje o zakładzie i podbiciach
-        PlayingCardRenderer.drawChipStack(g2, cx, cy - 12, state.getPot());
+        // Aktywna gra: stos żetonów puli + karty wspólne (Hold'em) + licznik puli + informacje o rundzie
+        List<Card> board = state.getCommunityCards();
+        boolean hasBoard = !board.isEmpty();
+        double potCenterY = hasBoard ? cy - 58 : cy - 12;
+        PlayingCardRenderer.drawChipStack(g2, cx, potCenterY, state.getPot());
 
         // Pigułka PULA
         String potText = "PULA  " + state.getPot();
@@ -285,7 +289,8 @@ public final class PokerTableCanvas extends JPanel {
         FontMetrics pfm = g2.getFontMetrics();
         double pillW = Math.max(150, pfm.stringWidth(potText) + 38);
         double pillH = 34;
-        RoundRectangle2D potPill = new RoundRectangle2D.Double(cx - pillW * 0.5, cy + 8, pillW, pillH, 17, 17);
+        double pillY = hasBoard ? cy - 42 : cy + 8;
+        RoundRectangle2D potPill = new RoundRectangle2D.Double(cx - pillW * 0.5, pillY, pillW, pillH, 17, 17);
         g2.setColor(new Color(9, 15, 24, 215));
         g2.fill(potPill);
         g2.setColor(PokerTheme.GOLD);
@@ -293,23 +298,38 @@ public final class PokerTableCanvas extends JPanel {
         g2.draw(potPill);
 
         g2.setColor(PokerTheme.GOLD_LIGHT);
-        g2.drawString(potText, (float) (cx - pfm.stringWidth(potText) * 0.5), (float) (cy + 30));
+        g2.drawString(potText, (float) (cx - pfm.stringWidth(potText) * 0.5), (float) (pillY + 22));
+
+        // Karty wspólne (Texas Hold'em: FLOP / TURN / RIVER)
+        if (hasBoard) {
+            double cw = 54;
+            double ch = 76;
+            double gap = 8;
+            double totalBoardW = board.size() * cw + (board.size() - 1) * gap;
+            double startX = cx - totalBoardW * 0.5;
+            double boardY = cy + 2;
+            for (int i = 0; i < board.size(); i++) {
+                PlayingCardRenderer.drawCardFace(
+                        g2, board.get(i), startX + i * (cw + gap), boardY, cw, ch, false, false);
+            }
+        }
 
         // Pasek szczegółów rundy (Zakład, Krok, Podbicia)
-        if (phase == GamePhase.BET1 || phase == GamePhase.BET2) {
+        double detailsY = hasBoard ? cy + 98 : cy + 62;
+        if (GuiGameState.isBettingPhase(phase)) {
             String details = "Zakład: " + state.getCurrentBet()
                     + "   •   Krok: " + state.getBetStep()
                     + "   •   Podbicia: " + state.getRaisesLeft() + "/3";
             g2.setFont(PokerTheme.uiFont(Font.PLAIN, 12f));
             FontMetrics dfm = g2.getFontMetrics();
             g2.setColor(new Color(220, 236, 228, 200));
-            g2.drawString(details, (float) (cx - dfm.stringWidth(details) * 0.5), (float) (cy + 62));
+            g2.drawString(details, (float) (cx - dfm.stringWidth(details) * 0.5), (float) detailsY);
         } else if (phase == GamePhase.DRAW) {
             String drawInfo = "FAZA WYMIANY KART  •  Limit wymiany: " + state.getMaxDraw();
             g2.setFont(PokerTheme.uiFont(Font.BOLD, 12f));
             FontMetrics dfm = g2.getFontMetrics();
             g2.setColor(PokerTheme.CYAN_GLOW);
-            g2.drawString(drawInfo, (float) (cx - dfm.stringWidth(drawInfo) * 0.5), (float) (cy + 62));
+            g2.drawString(drawInfo, (float) (cx - dfm.stringWidth(drawInfo) * 0.5), (float) detailsY);
         }
     }
 
@@ -326,16 +346,21 @@ public final class PokerTableCanvas extends JPanel {
         g2.setFont(PokerTheme.uiFont(Font.BOLD, 17f));
         g2.setColor(PokerTheme.GOLD_LIGHT);
         String title = "STÓŁ " + (state.getGameId() != null ? state.getGameId().toUpperCase() : "-")
-                + "  •  GRACZE " + state.getPlayers().size() + "/" + state.getExpectedPlayers();
+                + "  •  " + PokerLabels.variant(state.getVariant()).toUpperCase()
+                + "  •  " + state.getPlayers().size() + "/" + state.getExpectedPlayers();
         FontMetrics tfm = g2.getFontMetrics();
         g2.drawString(title, (float) (cx - tfm.stringWidth(title) * 0.5), (float) (cy - 26));
 
         g2.setFont(PokerTheme.monoFont(Font.PLAIN, 12f));
         g2.setColor(PokerTheme.TEXT_SECONDARY);
-        String stakes = "Ante: " + state.getAnte()
-                + "  |  Bet: " + state.getSmallBet() + "/" + state.getBigBet()
-                + "  |  Min: " + state.getMinChips()
-                + "  |  Draw: " + state.getMaxDraw();
+        String stakes = state.getVariant() == PokerVariant.TEXAS_HOLDEM
+                ? "Blinds: " + Math.max(1, state.getSmallBet() / 2) + "/" + state.getSmallBet()
+                        + "  |  Bet: " + state.getSmallBet() + "/" + state.getBigBet()
+                        + "  |  Min: " + state.getMinChips()
+                : "Ante: " + state.getAnte()
+                        + "  |  Bet: " + state.getSmallBet() + "/" + state.getBigBet()
+                        + "  |  Min: " + state.getMinChips()
+                        + "  |  Draw: " + state.getMaxDraw();
         FontMetrics sfm = g2.getFontMetrics();
         g2.drawString(stakes, (float) (cx - sfm.stringWidth(stakes) * 0.5), (float) (cy + 2));
 
@@ -450,13 +475,14 @@ public final class PokerTableCanvas extends JPanel {
                             g2, player.revealedCards().get(i), startX + i * overlap, cardY, cw, ch, false, false);
                 }
             } else if (!player.folded()) {
+                int cardCount = state.getVariant() == PokerVariant.TEXAS_HOLDEM ? 2 : 5;
                 double cw = 36;
                 double ch = 52;
                 double overlap = 14;
-                double totalW = cw + overlap * 4;
+                double totalW = cw + overlap * (cardCount - 1);
                 double startX = x - totalW * 0.5;
                 double cardY = y - 48;
-                for (int i = 0; i < 5; i++) {
+                for (int i = 0; i < cardCount; i++) {
                     PlayingCardRenderer.drawCardBack(g2, startX + i * overlap, cardY, cw, ch);
                 }
             }
@@ -576,9 +602,10 @@ public final class PokerTableCanvas extends JPanel {
                 double x = startX + i * spacing;
                 double y = cardBaseY - lift + slideY;
 
-                // Delikatny wachlarz (obrót od -4° do +4°)
-                double angleDeg = (i - 2) * 2.4;
-                double fanArch = Math.abs(i - 2) * 4.5;
+                // Delikatny wachlarz wyśrodkowany względem liczby kart w ręce
+                double mid = (hand.size() - 1) * 0.5;
+                double angleDeg = (i - mid) * 2.4;
+                double fanArch = Math.abs(i - mid) * 4.5;
                 y += fanArch;
 
                 boolean selected = state.getSelectedDrawIndices().contains(i);

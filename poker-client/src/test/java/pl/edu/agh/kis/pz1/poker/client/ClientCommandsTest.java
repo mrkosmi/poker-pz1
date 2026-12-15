@@ -42,6 +42,8 @@ class ClientCommandsTest {
         registry.executeLine("create Ala", ctx);
         registry.executeLine("create Ala 4", ctx);
         registry.executeLine("create Ala 3 10 20 500 4", ctx);
+        registry.executeLine("create-draw Ala 3 10 20 500 4", ctx);
+        registry.executeLine("create-holdem Ala 2 10 400", ctx);
         registry.executeLine("list", ctx);
         registry.executeLine("join g1 Jan", ctx);
         registry.executeLine("join g1 Jan 600", ctx);
@@ -53,6 +55,8 @@ class ClientCommandsTest {
                 "- - CREATE NAME=Ala",
                 "- - CREATE NAME=Ala PLAYERS=4",
                 "- - CREATE NAME=Ala PLAYERS=3 ANTE=10 SMALL_BET=20 CHIPS=500 MAX_DRAW=4",
+                "- - CREATE NAME=Ala VARIANT=FIVE_CARD_DRAW PLAYERS=3 ANTE=10 SMALL_BET=20 CHIPS=500 MAX_DRAW=4",
+                "- - CREATE NAME=Ala VARIANT=TEXAS_HOLDEM PLAYERS=2 SMALL_BET=10 CHIPS=400",
                 "- - LIST",
                 "g1 - JOIN NAME=Jan",
                 "g1 - JOIN NAME=Jan CHIPS=600",
@@ -131,9 +135,10 @@ class ClientCommandsTest {
         assertTrue(ServerEventFormatter.format(welcome, session).contains("gracz p1"));
 
         ProtocolMessage lobby = ProtocolCodec.parse(
-                "g1 - LOBBY PLAYERS=2/3 INITIATOR=p1 ANTE=10 SMALL_BET=10 BIG_BET=20 MIN_CHIPS=130 MAX_DRAW=5 MEMBERS=p1:Ala:500,p2:Jan:500");
+                "g1 - LOBBY VARIANT=FIVE_CARD_DRAW PLAYERS=2/3 INITIATOR=p1 ANTE=10 SMALL_BET=10 BIG_BET=20 MIN_CHIPS=130 MAX_DRAW=5 MEMBERS=p1:Ala:500,p2:Jan:500");
         session.updateFromServer(lobby);
         String formattedLobby = ServerEventFormatter.format(lobby, session);
+        assertTrue(formattedLobby.contains("FIVE_CARD_DRAW"));
         assertTrue(formattedLobby.contains("inicjator: Ala (p1)"));
         assertTrue(formattedLobby.contains("Ala (p1): 500, Jan (p2): 500"));
 
@@ -150,6 +155,9 @@ class ClientCommandsTest {
         String hand = ServerEventFormatter.format(ProtocolCodec.parse("g1 p1 HAND CARDS=AS,TD,7H,7C,2S"), session);
         assertTrue(hand.contains("[RĘKA Ala (p1)] [0]:A♤ [1]:T♢ [2]:7♡ [3]:7♧ [4]:2♤"));
 
+        String board = ServerEventFormatter.format(ProtocolCodec.parse("g1 - BOARD PHASE=FLOP CARDS=AS,KH,10D"), session);
+        assertEquals("[STÓŁ g1 | FLOP] A♤ K♡ 10♢", board);
+
         assertTrue(ServerEventFormatter.format(ProtocolCodec.parse(
                 "g1 - TURN PLAYER=p1 PHASE=BET1 POT=20 CURRENT_BET=0 CALL=0 STEP=10 RAISES_LEFT=3"), session)
                 .contains("ruch: Ala (p1)"));
@@ -160,12 +168,17 @@ class ClientCommandsTest {
                 .contains("Ala (p1) wymienił kart: 2"));
 
         ProtocolMessage state = ProtocolCodec.parse(
-                "g1 p1 STATE PHASE=LOBBY TURN=- POT=0 CURRENT_BET=0 CALL=0 STEP=0 RAISES_LEFT=0 HAND=- PLAYERS=p1:Ala:500:ACTIVE,p2:Jan:500:ACTIVE");
+                "g1 p1 STATE PHASE=LOBBY TURN=- POT=0 CURRENT_BET=0 CALL=0 STEP=0 RAISES_LEFT=0 HAND=- BOARD=- PLAYERS=p1:Ala:500:ACTIVE,p2:Jan:500:ACTIVE");
         session.updateFromServer(state);
         String formattedState = ServerEventFormatter.format(state, session);
         assertTrue(formattedState.contains("tura: -"));
         assertTrue(formattedState.contains("ręka: -"));
         assertTrue(formattedState.contains("Ala (p1): 500 [ACTIVE], Jan (p2): 500 [ACTIVE]"));
+
+        ProtocolMessage holdemState = ProtocolCodec.parse(
+                "g1 p1 STATE PHASE=FLOP TURN=p1 POT=20 CURRENT_BET=0 CALL=0 STEP=10 RAISES_LEFT=3 HAND=AS,KS BOARD=6C,7C,8C PLAYERS=p1:Ala:490:ACTIVE,p2:Jan:490:ACTIVE");
+        String formattedHoldemState = ServerEventFormatter.format(holdemState, session);
+        assertTrue(formattedHoldemState.contains("stół: 6♧ 7♧ 8♧"));
 
         String showdown = ServerEventFormatter.format(ProtocolCodec.parse(
                 "g1 - SHOWDOWN PLAYER=p2 CARDS=KH,QC,JD,9S,8C CATEGORY=HIGH_CARD"), session);
@@ -190,6 +203,7 @@ class ClientCommandsTest {
         assertThrows(IllegalArgumentException.class, () -> registry.executeLine("raw", ctx));
         assertThrows(IllegalArgumentException.class, () -> registry.executeLine("create", ctx));
         assertThrows(IllegalArgumentException.class, () -> registry.executeLine("create a 2 3 4 5 6 7", ctx));
+        assertThrows(IllegalArgumentException.class, () -> registry.executeLine("create-holdem a 2 10 400 extra", ctx));
         assertThrows(IllegalArgumentException.class, () -> registry.executeLine("join", ctx));
         assertThrows(IllegalArgumentException.class, () -> registry.executeLine("join g1", ctx));
         assertThrows(IllegalArgumentException.class, () -> registry.executeLine("join g1 a 500 extra", ctx));

@@ -36,15 +36,16 @@ class PokerGameValidationTest {
 
         GameConfig validConfig = GameConfig.standard(2, 10, 200);
         Deck tooSmallDeck = Deck.of(List.of(Card.parse("AS"), Card.parse("KH")));
-        assertEquals(ErrorCode.INVALID_CONFIG, assertPokerError(() -> new PokerGame(validConfig, tooSmallDeck)));
-        assertThrows(NullPointerException.class, () -> new PokerGame(null, Deck.standard()));
-        assertThrows(NullPointerException.class, () -> new PokerGame(validConfig, null));
+        assertEquals(ErrorCode.INVALID_CONFIG,
+                assertPokerError(() -> PokerGameFactory.create(validConfig, tooSmallDeck)));
+        assertThrows(NullPointerException.class, () -> PokerGameFactory.create(null, Deck.standard()));
+        assertThrows(NullPointerException.class, () -> PokerGameFactory.create(validConfig, null));
     }
 
     @Test
     void rejectsInvalidLobbyOperationsAndInsufficientDeclaredChipsWithoutMutatingState() {
         // ante=10, smallBet=10 -> minRequiredChips = 130
-        PokerGame game = new PokerGame(GameConfig.standard(2, 10, 200), Deck.standard());
+        PokerGame game = PokerGameFactory.create(GameConfig.standard(2, 10, 200), Deck.standard());
         assertEquals(ErrorCode.INVALID_MOVE, assertPokerError(() -> game.addPlayer(null, "Ala")));
         assertEquals(ErrorCode.INVALID_MOVE, assertPokerError(() -> game.addPlayer(" ", "Ala")));
         assertEquals(ErrorCode.INVALID_MOVE, assertPokerError(() -> game.addPlayer("p1", null)));
@@ -70,7 +71,7 @@ class PokerGameValidationTest {
 
     @Test
     void rejectsOutOfTurnWrongPhaseAndInvalidBettingWithoutStateChange() {
-        PokerGame game = new PokerGame(GameConfig.standard(2, 10, 200), Deck.standard());
+        PokerGame game = PokerGameFactory.create(GameConfig.standard(2, 10, 200), Deck.standard());
         game.addPlayer("p1", "Ala");
         game.addPlayer("p2", "Jan");
         game.start("p1");
@@ -116,7 +117,7 @@ class PokerGameValidationTest {
 
     @Test
     void rejectsIllegalDrawIndicesWithoutPartialHandOrDeckMutation() {
-        PokerGame game = new PokerGame(new GameConfig(2, 10, 10, 200, 3), Deck.standard());
+        PokerGame game = PokerGameFactory.create(new GameConfig(2, 10, 10, 200, 3), Deck.standard());
         game.addPlayer("p1", "Ala");
         game.addPlayer("p2", "Jan");
         game.start("p1");

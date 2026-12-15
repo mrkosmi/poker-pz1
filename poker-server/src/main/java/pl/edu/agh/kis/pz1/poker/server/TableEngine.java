@@ -22,6 +22,8 @@ import pl.edu.agh.kis.pz1.poker.model.game.GamePhase;
 import pl.edu.agh.kis.pz1.poker.model.game.HandResult;
 import pl.edu.agh.kis.pz1.poker.model.game.Player;
 import pl.edu.agh.kis.pz1.poker.model.game.PokerGame;
+import pl.edu.agh.kis.pz1.poker.model.game.PokerGameFactory;
+import pl.edu.agh.kis.pz1.poker.model.game.PokerVariant;
 
 /**
  * Zarządca wszystkich aktywnych stołów pokerowych (P7) oraz powiązań połączeń z tożsamością graczy (P3).
@@ -142,21 +144,14 @@ public final class TableEngine {
             return;
         }
 
-        int players = msg.getOptionalIntParam("PLAYERS").orElse(config.defaultPlayers());
-        int ante = msg.getOptionalIntParam("ANTE").orElse(config.defaultAnte());
-        int smallBet = msg.getOptionalIntParam("SMALL_BET").orElse(config.defaultSmallBet());
-        int maxDraw = msg.getOptionalIntParam("MAX_DRAW").orElse(config.defaultMaxDraw());
+        String variantParam = msg.getParam("VARIANT");
+        PokerVariant variant = variantParam != null
+                ? PokerVariant.fromToken(variantParam)
+                : config.defaultVariant();
         int declaredChips = msg.getOptionalIntParam("CHIPS").orElse(config.defaultChips());
+        GameConfig gameConfig = buildGameConfig(msg, variant, declaredChips);
 
-        int configStartingChips = msg.params().containsKey("CHIPS")
-                ? Math.max(config.defaultChips(), declaredChips)
-                : config.defaultChips();
-        GameConfig gameConfig = new GameConfig(players, ante, smallBet, configStartingChips, maxDraw);
-        if (msg.params().containsKey("CHIPS") && declaredChips >= gameConfig.minRequiredChips()) {
-            gameConfig = new GameConfig(players, ante, smallBet, declaredChips, maxDraw);
-        }
-
-        PokerGame game = new PokerGame(gameConfig, deckSupplier.get());
+        PokerGame game = PokerGameFactory.create(gameConfig, deckSupplier.get());
         String playerId = "p1";
         Player creator = game.addPlayer(playerId, msg.getParam("NAME"), declaredChips);
 
@@ -285,6 +280,7 @@ public final class TableEngine {
         }
 
         String playerId = msg.playerId();
+        int boardBefore = room.game.getCommunityCards().size();
         switch (msg.type()) {
             case CHECK -> room.game.check(playerId);
             case BET -> room.game.bet(playerId);
@@ -299,6 +295,9 @@ public final class TableEngine {
         if (room.game.getPhase() == GamePhase.END) {
             broadcastGameEnd(room);
         } else {
+            if (room.game.getCommunityCards().size() > boardBefore) {
+                broadcastBoard(room);
+            }
             broadcastTurn(room);
         }
     }
@@ -334,6 +333,9 @@ public final class TableEngine {
         String ownHand = requester.getHand().isEmpty()
                 ? ProtocolCodec.ABSENT_TOKEN
                 : formatCards(requester.getHand());
+        String board = game.getCommunityCards().isEmpty()
+                ? ProtocolCodec.ABSENT_TOKEN
+                : formatCards(game.getCommunityCards());
         String playersSummary = game.getPlayers().stream()
                 .map(p -> p.getId() + ":" + p.getName() + ":" + p.getChips() + ":" + (p.isFolded() ? "FOLDED" : "ACTIVE"))
                 .collect(Collectors.joining(","));
@@ -347,6 +349,7 @@ public final class TableEngine {
                 "STEP", String.valueOf(game.getRoundBetStep()),
                 "RAISES_LEFT", String.valueOf(game.getRemainingRaises()),
                 "HAND", ownHand,
+                "BOARD", board,
                 "PLAYERS", playersSummary
         )));
     }
@@ -434,6 +437,7 @@ public final class TableEngine {
             return;
         }
 
+        int boardBefore = room.game.getCommunityCards().size();
         room.game.leaveOrDisconnect(playerId);
         if (phaseBefore == GamePhase.LOBBY) {
             if (room.game.getPlayers().isEmpty() || room.playerConnections.isEmpty()) {
@@ -449,6 +453,9 @@ public final class TableEngine {
         if (room.game.getPhase() == GamePhase.END) {
             broadcastGameEnd(room);
         } else {
+            if (room.game.getCommunityCards().size() > boardBefore) {
+                broadcastBoard(room);
+            }
             broadcastTurn(room);
         }
         cleanupIfEmpty(room);
@@ -494,6 +501,7 @@ public final class TableEngine {
                 .collect(Collectors.joining(","));
 
         broadcast(room, new ProtocolMessage(room.gameId, null, MessageType.LOBBY, orderedMap(
+                "VARIANT", game.getVariant().name(),
                 "PLAYERS", game.getPlayers().size() + "/" + cfg.expectedPlayers(),
                 "INITIATOR", game.getInitiatorId(),
                 "ANTE", String.valueOf(cfg.ante()),
@@ -502,6 +510,36 @@ public final class TableEngine {
                 "MIN_CHIPS", String.valueOf(cfg.minRequiredChips()),
                 "MAX_DRAW", String.valueOf(cfg.maxDraw()),
                 "MEMBERS", members
+        )));
+    }
+
+    private GameConfig buildGameConfig(ProtocolMessage msg, PokerVariant variant, int declaredChips) {
+        int players = msg.getOptionalIntParam("PLAYERS").orElse(config.defaultPlayers());
+        int smallBet = msg.getOptionalIntParam("SMALL_BET").orElse(config.defaultSmallBet());
+        int defaultAnte = variant == config.defaultVariant()
+                ? config.defaultAnte()
+                : (variant == PokerVariant.TEXAS_HOLDEM ? 0 : ServerConfig.DEFAULT_ANTE);
+        int defaultMaxDraw = variant == config.defaultVariant()
+                ? config.defaultMaxDraw()
+                : (variant == PokerVariant.TEXAS_HOLDEM ? 0 : ServerConfig.DEFAULT_MAX_DRAW);
+        int ante = msg.getOptionalIntParam("ANTE").orElse(defaultAnte);
+        int maxDraw = msg.getOptionalIntParam("MAX_DRAW").orElse(defaultMaxDraw);
+
+        int configStartingChips = msg.params().containsKey("CHIPS")
+                ? Math.max(config.defaultChips(), declaredChips)
+                : config.defaultChips();
+        GameConfig gameConfig = new GameConfig(variant, players, ante, smallBet, configStartingChips, maxDraw);
+        if (msg.params().containsKey("CHIPS") && declaredChips >= gameConfig.minRequiredChips()) {
+            gameConfig = new GameConfig(variant, players, ante, smallBet, declaredChips, maxDraw);
+        }
+        return gameConfig;
+    }
+
+    private void broadcastBoard(GameRoom room) {
+        PokerGame game = room.game;
+        broadcast(room, new ProtocolMessage(room.gameId, null, MessageType.BOARD, orderedMap(
+                "PHASE", game.getPhase().name(),
+                "CARDS", formatCards(game.getCommunityCards())
         )));
     }
 
